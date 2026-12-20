@@ -21,10 +21,10 @@ jobs:
       - uses: cachix/cachix-action@v16
         with:
           name: devenv
-      - name: Install devenv CLI
-        run: nix profile install nixpkgs#devenv
+      - name: Flake checks
+        run: nix flake check --no-write-lock-file --impure
       - name: Lint, types, principle audit, unit tests
-        run: devenv shell -- check
+        run: nix develop --no-write-lock-file --impure -c check
 
   # What needs something outside the process: a real Redis (for arche.ext.redis) and a real
   # server (the client-disconnect test). SQLite needs no service.
