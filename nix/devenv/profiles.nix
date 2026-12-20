@@ -4,7 +4,11 @@
   profiles = {
     # Nix Studio does not use Redis; the arche.ext.redis extension does, and its integration
     # tests (tests/integration/test_redis_real.py) need a server. CI starts it with this.
-    redis.module = {lib, pkgs, ...}: {
+    redis.module = {
+      lib,
+      pkgs,
+      ...
+    }: {
       packages = [pkgs.redis];
       services.redis = {
         enable = true;
