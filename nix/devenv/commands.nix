@@ -23,7 +23,7 @@
     };
     test-unit = {
       description = "Fast tests, no services needed";
-      exec = ''uv run pytest -m "not integration and not e2e" "$@"'';
+      exec = ''uv run pytest -m "not integration and not e2e and not real_nix" "$@"'';
     };
     test-all = {
       description = "Full test suite (needs `devenv up` running)";
