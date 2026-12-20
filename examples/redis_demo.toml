@@ -1,0 +1,9 @@
+# Settings for examples/redis_demo.py only. Nix Studio's own settings are in ../arche.toml.
+[log]
+level = "info"
+format = "text"
+
+[redis]
+url = "redis://localhost:6379/0"
+required = false          # start even when redis is down; health shows it, the monitor retries
+health_interval = 1.0
