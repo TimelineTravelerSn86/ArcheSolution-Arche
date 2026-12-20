@@ -4,13 +4,25 @@
   profiles = {
     # Nix Studio does not use Redis; the arche.ext.redis extension does, and its integration
     # tests (tests/integration/test_redis_real.py) need a server. CI starts it with this.
-    redis.module = {lib, ...}: {
+    redis.module = {lib, pkgs, ...}: {
+      packages = [pkgs.redis];
       services.redis = {
         enable = true;
         port = 6379;
       };
-      # without this the test would skip itself ("server unreachable") while Redis is starting
-      enterTest = lib.mkBefore "wait_for_port 6379";
+      # Wait for the service without relying on helpers that are not in every devenv CLI release.
+      enterTest = lib.mkBefore ''
+        for _ in $(seq 1 50); do
+          if redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
+            break
+          fi
+          sleep 0.1
+        done
+        if ! redis-cli -h 127.0.0.1 -p 6379 ping >/dev/null 2>&1; then
+          echo "Redis did not become ready on 127.0.0.1:6379" >&2
+          exit 1
+        fi
+      '';
     };
 
     # For the browser app, once it lives in ./web.

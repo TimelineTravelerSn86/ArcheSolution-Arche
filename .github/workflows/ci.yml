@@ -21,10 +21,10 @@ jobs:
       - uses: cachix/cachix-action@v16
         with:
           name: devenv
-      - name: Flake checks
-        run: nix flake check --impure
+      - name: Install devenv CLI
+        run: nix profile install nixpkgs#devenv
       - name: Lint, types, principle audit, unit tests
-        run: nix develop --impure -c check
+        run: devenv shell -- check
 
   # What needs something outside the process: a real Redis (for arche.ext.redis) and a real
   # server (the client-disconnect test). SQLite needs no service.
@@ -50,5 +50,6 @@ jobs:
       - uses: cachix/cachix-action@v16
         with:
           name: devenv
+      - run: nix profile install nixpkgs#devenv
       - name: Live tests against real Nix
-        run: nix develop --impure -c uv run pytest tests/real_nix -m real_nix -v
+        run: devenv shell -- uv run pytest tests/real_nix -m real_nix -v

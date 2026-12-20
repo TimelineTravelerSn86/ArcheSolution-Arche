@@ -5,8 +5,8 @@
 }: {
   name = "arche";
 
-  # Loads .env (gitignored) for secrets and personal overrides.
-  dotenv.enable = true;
+  # The dotenv integration is CLI-only; direnv loads .env for the flake fallback.
+  dotenv.enable = !config.devenv.flakesIntegration;
 
   # Non-secret defaults. Nix Studio keeps its data in SQLite under ./state, so there is no
   # database URL to set; every other setting lives in arche.toml (or in ARCHE_* variables).

@@ -1,12 +1,19 @@
-# Arche & Nix Studio
+# Arche, with Nix Studio
 
-**Arche** is a small kernel and a set of conventions for building a Python back-end from
-independent modules that depend only on contracts and are wired in exactly one place.
-**Nix Studio** is an application built on it: notebooks that run Nix and shell cells, a
-dependency-closure analyser, a derivation-diff engine, a curated catalog, a simulated NixOS
-terminal and sign-in. Arche takes its name from ἀρχή, the *first principle*: the design asks
-which few principles a whole system can be derived from, and then **checks that the code obeys
-them** (`docs/arche/principles.md`).
+This repository contains two deliberately related projects:
+
+- **Arche** is the reusable Python backend kernel: independent modules depend on contracts and
+  are composed in one place. Its principles are executable checks, not just conventions
+  (`docs/arche/principles.md`).
+- **Nix Studio** is the application built on Arche and its end-to-end example: a learning
+  workbench with Nix and shell notebooks, dependency-closure analysis, derivation diffs, a
+  curated catalog, a simulated NixOS terminal, and sign-in.
+
+Arche is the library; Nix Studio is a separate application layer that exercises the kernel in a
+substantial real-world composition. They share a repository so changes to the kernel can be
+validated against a complete application, but Nix Studio's product features are not required to
+use Arche. Arche takes its name from ἀρχή, the *first principle*: the design asks which few
+principles a whole system can be derived from, and then **checks that the code obeys them**.
 
 ## Quick start
 
