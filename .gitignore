@@ -17,8 +17,11 @@ __pycache__/
 .coverage
 dist/
 
+.patches/
+
 # secrets and local config
 .env
+_.envrc
 
 state/
 result.txt
