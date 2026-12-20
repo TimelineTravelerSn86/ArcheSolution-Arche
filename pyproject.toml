@@ -1,0 +1,88 @@
+[project]
+name = "Arche"
+version = "0.1.0"
+description = "Arche backend"
+requires-python = ">=3.14"
+dependencies = [
+  "fastapi>=0.141.1",
+  "httpx>=0.28.1",
+  "pydantic>=2",
+  "pydantic-settings>=2",
+  "uvicorn[standard]",
+]
+
+[project.scripts]
+arche = "arche.cli:main"
+
+[project.optional-dependencies]
+# only for arche.ext.redis, which Nix Studio does not use (see docs/nix-studio/step-11.md)
+redis = ["redis>=8.1.0"]
+
+[dependency-groups]
+# ruff is provided by Nix on purpose (hooks, scripts and CI share one version)
+dev = ["pytest", "pytest-cov", "pytest-asyncio", "mypy", "httpx"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/arche", "src/nixstudio"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S"]
+ignore = [
+    # timeouts are explicit parameters by design (Engine hooks, pool, nix wrapper); each one is
+    # enforced inside with asyncio.timeout, which is what ASYNC109 asks for
+    "ASYNC109",
+    # asserts only narrow lazily-initialised attributes for mypy --strict; nothing relies on
+    # them for validation, so running under -O changes no behaviour
+    "S101",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# asserts, made-up secrets, long data tables, scratch paths, and the loose style of test code
+"tests/**" = [
+    "S101", "S102", "S105", "S106", "S108", "S311", "S603", "S607", "E501", "E731", "E741", "F841", "B007", "B018",
+    "B023", "B905", "RUF005", "RUF015", "RUF043", "RUF059", "SIM105", "ASYNC109", "ASYNC110",
+    "ASYNC240",
+]
+# the capture script runs fixed, trusted commands (nix and nix-instantiate) found on the PATH
+"scripts/**" = ["S603", "S607"]
+# the simulated machine's file system has a /tmp, which is a path in a model, not a real one
+"src/nixstudio/terminal/**" = ["S108"]
+# SQL here is composed only from constant fragments, a whitelisted ORDER BY and `?`
+# placeholders; every user-supplied value is bound, never interpolated
+"src/nixstudio/notebooks/store.py" = ["S608"]
+
+[tool.typos.default]
+# fingerprints and hashes are hexadecimal, not words ("ba16" is not a misspelling of "by")
+# (the last pattern is a Nix base-32 hash, as in the generation id in arche.lock)
+extend-ignore-re = ["[0-9a-f]{16}", "[0-9a-df-np-sv-z]{32}"]
+
+[tool.typos.default.extend-words]
+flase = "flase"  # an intentional misspelling, used as an example in docs/nix-studio/step-2.md
+clos = "clos"  # a word beginning, as in the search examples (`clos` finds `closure`)
+abd = "abd"  # a one-letter difference, as in a test of constant-time comparison
+
+[tool.mypy]
+strict = true
+files = ["src"]
+# src/arche has no __init__.py: say where the packages start, or every file is seen twice
+mypy_path = "src"
+explicit_package_bases = true
+# engine.get(SomeProtocol) passes a Protocol where type[T] is expected: that is the point
+disable_error_code = ["type-abstract"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers"
+testpaths = ["tests"]
+markers = [
+    "real_nix: needs a real Nix installation (run in the real-nix CI job)",
+  "integration: needs Redis (run `devenv --profile redis up` first)",
+  "e2e: needs the full stack",
+]

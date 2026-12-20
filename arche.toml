@@ -1,0 +1,21 @@
+# Lowest of the file/env/db layers. Both styles work: flat keys or nested tables.
+[log]
+level = "info"
+format = "text"
+
+[pool]
+threads = 4
+
+# Sign-in (step 6). Defaults are safe: every request needs a signed-in session. Secrets (client
+# secrets) belong in .env, never here. See docs/nix-studio/step-6.md for every key.
+# [auth]
+# mode = "open"                      # one person on their own machine: nobody has to sign in
+# public_url = "http://localhost:8000"     # where browsers reach this API (providers return here)
+# frontend_url = "http://localhost:5173"   # where the browser app lives
+# demo_enabled = true
+
+# What one cell may take (step 11). 0 switches a cap off; Linux only.
+# [runner]
+# memory_limit_mb = 2048       # address space
+# cpu_factor = 4.0             # CPU seconds per second of the cell's timeout
+# file_limit_mb = 64           # largest single file a cell may write

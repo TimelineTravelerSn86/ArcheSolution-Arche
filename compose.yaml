@@ -1,0 +1,28 @@
+# docker compose up --build
+# Put secrets (OAuth client secrets) in a file called .env next to this one; compose reads it.
+services:
+  nixstudio:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - nixstudio-data:/data
+    environment:
+      # Where browsers reach the API and the front end. Change both for a real domain; with an
+      # https address the session cookie is marked Secure automatically.
+      ARCHE_AUTH_PUBLIC_URL: http://localhost:8000
+      ARCHE_AUTH_FRONTEND_URL: http://localhost:5173
+      ARCHE_AUTH_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      ARCHE_AUTH_GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      ARCHE_AUTH_GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      ARCHE_AUTH_GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    restart: unless-stopped
+    # a read-only root file system; the runner's scratch folders go to a tmpfs
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  nixstudio-data:

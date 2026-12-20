@@ -1,0 +1,54 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Pin action versions to current majors or SHAs for your org's policy.
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v16
+        with:
+          name: devenv
+      - name: Flake checks
+        run: nix flake check --impure
+      - name: Lint, types, principle audit, unit tests
+        run: nix develop --impure -c check
+
+  # What needs something outside the process: a real Redis (for arche.ext.redis) and a real
+  # server (the client-disconnect test). SQLite needs no service.
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v16
+        with:
+          name: devenv
+      - run: nix profile install nixpkgs#devenv
+      - name: Integration tests (Redis via devenv)
+        run: devenv --profile redis test
+
+  # The evidence that the simulated runner and the analysers agree with the real Nix: live
+  # nix-instantiate and bash (docs/nix-studio/step-8.md). Recorded output replays in `check`.
+  real-nix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v16
+        with:
+          name: devenv
+      - name: Live tests against real Nix
+        run: nix develop --impure -c uv run pytest tests/real_nix -m real_nix -v

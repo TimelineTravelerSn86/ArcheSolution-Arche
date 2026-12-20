@@ -1,0 +1,1466 @@
+{
+  "format": 2,
+  "generation": "fxrslv4la71alj26mg4n6biz9hwv07sb-arche",
+  "extensions": {
+    "arche.ext.database": {
+      "module": "arche.ext.database",
+      "version": "0.1.0",
+      "provides": ["arche.ext.database.protocols:DatabaseProtocol"],
+      "optional": [
+        "arche.ext.database.protocols:DatabaseSettings",
+        "arche.logging.protocols:LoggerProtocol",
+        "arche.pool.protocols:PoolProtocol"
+      ]
+    },
+    "arche.limits": {
+      "module": "arche.limits",
+      "version": "0.1.0",
+      "provides": ["arche.limits.protocols:LimitsProtocol"],
+      "optional": [
+        "arche.limits.protocols:LimitsSettings",
+        "arche.logging.protocols:LoggerProtocol"
+      ]
+    },
+    "arche.logging": {
+      "module": "arche.logging",
+      "version": "0.1.0",
+      "provides": ["arche.logging.protocols:LoggerProtocol"],
+      "optional": ["arche.logging.protocols:LoggingSettings"]
+    },
+    "arche.pool": {
+      "module": "arche.pool",
+      "version": "0.1.0",
+      "provides": ["arche.pool.protocols:PoolProtocol"],
+      "optional": ["arche.logging.protocols:LoggerProtocol", "arche.pool.protocols:PoolSettings"]
+    },
+    "arche.settings": {
+      "module": "arche.settings",
+      "version": "0.1.0",
+      "provides": ["arche.settings.protocols:SettingsProtocol"],
+      "serves": [
+        "arche.ext.database.protocols:DatabaseSettings",
+        "arche.limits.protocols:LimitsSettings",
+        "arche.logging.protocols:LoggingSettings",
+        "arche.pool.protocols:PoolSettings",
+        "nixstudio.auth.protocols:AuthSettings",
+        "nixstudio.catalog.protocols:CatalogSettings",
+        "nixstudio.closure.protocols:ClosureSettings",
+        "nixstudio.diff.protocols:DiffSettings",
+        "nixstudio.nix.protocols:NixSettings",
+        "nixstudio.notebooks.protocols:NotebooksSettings",
+        "nixstudio.runner.protocols:RunnerSettings",
+        "nixstudio.terminal.protocols:TerminalSettings"
+      ],
+      "optional": ["arche.logging.protocols:LoggerProtocol"]
+    },
+    "nixstudio.auth": {
+      "module": "nixstudio.auth",
+      "version": "0.2.0",
+      "provides": ["nixstudio.auth.protocols:AuthProtocol"],
+      "requires": ["arche.ext.database.protocols:DatabaseProtocol"],
+      "optional": [
+        "arche.logging.protocols:LoggerProtocol",
+        "nixstudio.auth.protocols:AuthSettings",
+        "nixstudio.notebooks.protocols:NotebooksProtocol",
+        "nixstudio.terminal.protocols:TerminalProtocol"
+      ],
+      "deferred": [
+        "nixstudio.notebooks.protocols:NotebooksProtocol",
+        "nixstudio.terminal.protocols:TerminalProtocol"
+      ]
+    },
+    "nixstudio.catalog": {
+      "module": "nixstudio.catalog",
+      "version": "0.1.0",
+      "provides": ["nixstudio.catalog.protocols:CatalogProtocol"],
+      "optional": [
+        "arche.logging.protocols:LoggerProtocol",
+        "nixstudio.catalog.protocols:CatalogSettings",
+        "nixstudio.notebooks.protocols:NotebooksProtocol"
+      ],
+      "deferred": ["nixstudio.notebooks.protocols:NotebooksProtocol"]
+    },
+    "nixstudio.closure": {
+      "module": "nixstudio.closure",
+      "version": "0.1.0",
+      "provides": ["nixstudio.closure.protocols:ClosureProtocol"],
+      "optional": [
+        "arche.logging.protocols:LoggerProtocol",
+        "arche.pool.protocols:PoolProtocol",
+        "nixstudio.closure.protocols:ClosureSettings",
+        "nixstudio.nix.protocols:NixProtocol"
+      ],
+      "deferred": ["arche.pool.protocols:PoolProtocol", "nixstudio.nix.protocols:NixProtocol"]
+    },
+    "nixstudio.diff": {
+      "module": "nixstudio.diff",
+      "version": "0.1.0",
+      "provides": ["nixstudio.diff.protocols:DiffProtocol"],
+      "optional": [
+        "arche.logging.protocols:LoggerProtocol",
+        "arche.pool.protocols:PoolProtocol",
+        "nixstudio.closure.protocols:ClosureProtocol",
+        "nixstudio.diff.protocols:DiffSettings",
+        "nixstudio.nix.protocols:NixProtocol"
+      ],
+      "deferred": [
+        "arche.pool.protocols:PoolProtocol",
+        "nixstudio.closure.protocols:ClosureProtocol",
+        "nixstudio.nix.protocols:NixProtocol"
+      ]
+    },
+    "nixstudio.nix": {
+      "module": "nixstudio.nix",
+      "version": "0.1.0",
+      "provides": ["nixstudio.nix.protocols:NixProtocol"],
+      "optional": ["arche.logging.protocols:LoggerProtocol", "nixstudio.nix.protocols:NixSettings"]
+    },
+    "nixstudio.notebooks": {
+      "module": "nixstudio.notebooks",
+      "version": "0.1.0",
+      "provides": ["nixstudio.notebooks.protocols:NotebooksProtocol"],
+      "requires": ["arche.ext.database.protocols:DatabaseProtocol"],
+      "optional": [
+        "arche.logging.protocols:LoggerProtocol",
+        "nixstudio.notebooks.protocols:NotebooksSettings",
+        "nixstudio.runner.protocols:RunnerProtocol"
+      ],
+      "deferred": ["nixstudio.runner.protocols:RunnerProtocol"]
+    },
+    "nixstudio.runner": {
+      "module": "nixstudio.runner",
+      "version": "0.2.0",
+      "provides": ["nixstudio.runner.protocols:RunnerProtocol"],
+      "optional": [
+        "arche.logging.protocols:LoggerProtocol",
+        "arche.pool.protocols:PoolProtocol",
+        "nixstudio.runner.protocols:RunnerSettings"
+      ],
+      "deferred": ["arche.pool.protocols:PoolProtocol"]
+    },
+    "nixstudio.terminal": {
+      "module": "nixstudio.terminal",
+      "version": "0.1.0",
+      "provides": ["nixstudio.terminal.protocols:TerminalProtocol"],
+      "optional": [
+        "arche.logging.protocols:LoggerProtocol",
+        "nixstudio.runner.protocols:RunnerProtocol",
+        "nixstudio.terminal.protocols:TerminalSettings"
+      ],
+      "deferred": ["nixstudio.runner.protocols:RunnerProtocol"]
+    }
+  },
+  "contracts": {
+    "arche.ext.database.protocols:DatabaseProtocol": {
+      "applied_migrations": {"kind": "method", "returns": "tuple[AppliedMigration, ...]"},
+      "is_open": {"kind": "property", "returns": "bool"},
+      "path": {"kind": "property", "returns": "str"},
+      "ping": {"kind": "method", "returns": "float"},
+      "read": {"kind": "method", "returns": "AbstractContextManager[sqlite3.Connection]"},
+      "register_migrations": {
+        "kind": "method",
+        "parameters": [
+          {"name": "module", "kind": "either", "type": "str"},
+          {"name": "migrations", "kind": "either", "type": "Sequence[Migration]"}
+        ],
+        "returns": "None"
+      },
+      "run": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "fn", "kind": "positional", "type": "Callable[..., Any]"},
+          {"name": "args", "kind": "args", "type": "Any"},
+          {"name": "kwargs", "kind": "kwargs", "type": "Any"}
+        ],
+        "returns": "Any"
+      },
+      "schema_version": {
+        "kind": "method",
+        "parameters": [{"name": "module", "kind": "either", "type": "str"}],
+        "returns": "int"
+      },
+      "transaction": {"kind": "method", "returns": "AbstractContextManager[sqlite3.Connection]"}
+    },
+    "arche.ext.database.protocols:DatabaseSettings": {
+      "db_auto_migrate": {"kind": "property", "returns": "bool"},
+      "db_busy_timeout": {"kind": "property", "returns": "float"},
+      "db_foreign_keys": {"kind": "property", "returns": "bool"},
+      "db_path": {"kind": "property", "returns": "str"},
+      "db_wal": {"kind": "property", "returns": "bool"}
+    },
+    "arche.limits.protocols:LimitsProtocol": {
+      "acquire": {
+        "kind": "method",
+        "parameters": [
+          {"name": "rule", "kind": "either", "type": "str"},
+          {"name": "key", "kind": "either", "type": "str"},
+          {"name": "cost", "kind": "either", "default": true, "type": "float"}
+        ],
+        "returns": "Decision"
+      },
+      "define": {
+        "kind": "method",
+        "parameters": [
+          {"name": "rule", "kind": "either", "type": "str"},
+          {"name": "capacity", "kind": "keyword", "type": "float"},
+          {"name": "per_second", "kind": "keyword", "type": "float"}
+        ],
+        "returns": "None"
+      },
+      "enforce": {
+        "kind": "method",
+        "parameters": [
+          {"name": "rule", "kind": "either", "type": "str"},
+          {"name": "key", "kind": "either", "type": "str"},
+          {"name": "cost", "kind": "either", "default": true, "type": "float"}
+        ],
+        "returns": "Decision"
+      },
+      "rules": {"kind": "method", "returns": "tuple[Rule, ...]"},
+      "status": {"kind": "method", "returns": "LimitsStatus"}
+    },
+    "arche.limits.protocols:LimitsSettings": {
+      "limits_enabled": {"kind": "property", "returns": "bool"},
+      "limits_max_keys": {"kind": "property", "returns": "int"},
+      "limits_overrides": {"kind": "property", "returns": "str"}
+    },
+    "arche.logging.protocols:LoggerProtocol": {
+      "bind": {
+        "kind": "method",
+        "parameters": [{"name": "fields", "kind": "kwargs", "type": "object"}],
+        "returns": "LoggerProtocol"
+      },
+      "child": {
+        "kind": "method",
+        "parameters": [{"name": "suffix", "kind": "either", "type": "str"}],
+        "returns": "LoggerProtocol"
+      },
+      "critical": {
+        "kind": "method",
+        "parameters": [
+          {"name": "message", "kind": "either", "type": "str"},
+          {"name": "args", "kind": "args", "type": "object"},
+          {"name": "exc_info", "kind": "keyword", "default": true, "type": "ExcInfo"},
+          {"name": "fields", "kind": "kwargs", "type": "object"}
+        ],
+        "returns": "None"
+      },
+      "debug": {
+        "kind": "method",
+        "parameters": [
+          {"name": "message", "kind": "either", "type": "str"},
+          {"name": "args", "kind": "args", "type": "object"},
+          {"name": "exc_info", "kind": "keyword", "default": true, "type": "ExcInfo"},
+          {"name": "fields", "kind": "kwargs", "type": "object"}
+        ],
+        "returns": "None"
+      },
+      "error": {
+        "kind": "method",
+        "parameters": [
+          {"name": "message", "kind": "either", "type": "str"},
+          {"name": "args", "kind": "args", "type": "object"},
+          {"name": "exc_info", "kind": "keyword", "default": true, "type": "ExcInfo"},
+          {"name": "fields", "kind": "kwargs", "type": "object"}
+        ],
+        "returns": "None"
+      },
+      "exception": {
+        "kind": "method",
+        "parameters": [
+          {"name": "message", "kind": "either", "type": "str"},
+          {"name": "args", "kind": "args", "type": "object"},
+          {"name": "exc_info", "kind": "keyword", "default": true, "type": "ExcInfo"},
+          {"name": "fields", "kind": "kwargs", "type": "object"}
+        ],
+        "returns": "None"
+      },
+      "info": {
+        "kind": "method",
+        "parameters": [
+          {"name": "message", "kind": "either", "type": "str"},
+          {"name": "args", "kind": "args", "type": "object"},
+          {"name": "exc_info", "kind": "keyword", "default": true, "type": "ExcInfo"},
+          {"name": "fields", "kind": "kwargs", "type": "object"}
+        ],
+        "returns": "None"
+      },
+      "is_enabled_for": {
+        "kind": "method",
+        "parameters": [{"name": "level", "kind": "either", "type": "LevelLike"}],
+        "returns": "bool"
+      },
+      "log": {
+        "kind": "method",
+        "parameters": [
+          {"name": "level", "kind": "either", "type": "LevelLike"},
+          {"name": "message", "kind": "either", "type": "str"},
+          {"name": "args", "kind": "args", "type": "object"},
+          {"name": "exc_info", "kind": "keyword", "default": true, "type": "ExcInfo"},
+          {"name": "fields", "kind": "kwargs", "type": "object"}
+        ],
+        "returns": "None"
+      },
+      "name": {"kind": "property", "returns": "str"},
+      "trace": {
+        "kind": "method",
+        "parameters": [
+          {"name": "message", "kind": "either", "type": "str"},
+          {"name": "args", "kind": "args", "type": "object"},
+          {"name": "exc_info", "kind": "keyword", "default": true, "type": "ExcInfo"},
+          {"name": "fields", "kind": "kwargs", "type": "object"}
+        ],
+        "returns": "None"
+      },
+      "warning": {
+        "kind": "method",
+        "parameters": [
+          {"name": "message", "kind": "either", "type": "str"},
+          {"name": "args", "kind": "args", "type": "object"},
+          {"name": "exc_info", "kind": "keyword", "default": true, "type": "ExcInfo"},
+          {"name": "fields", "kind": "kwargs", "type": "object"}
+        ],
+        "returns": "None"
+      }
+    },
+    "arche.logging.protocols:LoggingSettings": {
+      "log_capture_caller": {"kind": "property", "returns": "bool"},
+      "log_color": {"kind": "property", "returns": "bool"},
+      "log_console": {"kind": "property", "returns": "bool"},
+      "log_dir": {"kind": "property", "returns": "Path"},
+      "log_file_name": {"kind": "property", "returns": "str"},
+      "log_format": {"kind": "property", "returns": "str"},
+      "log_hashed_names": {"kind": "property", "returns": "bool"},
+      "log_level": {"kind": "property", "returns": "str"},
+      "log_max_bytes": {"kind": "property", "returns": "int"},
+      "log_max_files": {"kind": "property", "returns": "int"},
+      "log_queue_size": {"kind": "property", "returns": "int"},
+      "log_sqlite_max_rows": {"kind": "property", "returns": "int"},
+      "log_sqlite_path": {"kind": "property", "returns": "Path"},
+      "log_to_file": {"kind": "property", "returns": "bool"},
+      "log_to_sqlite": {"kind": "property", "returns": "bool"},
+      "log_use_queue": {"kind": "property", "returns": "bool"}
+    },
+    "arche.pool.protocols:PoolProtocol": {
+      "amap": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "fn", "kind": "positional", "type": "Callable[..., Any]"},
+          {"name": "iterables", "kind": "args", "type": "Iterable[Any]"}
+        ],
+        "returns": "list[Any]"
+      },
+      "closed": {"kind": "property", "returns": "bool"},
+      "gather": {
+        "kind": "method",
+        "parameters": [
+          {"name": "handles", "kind": "either", "type": "Iterable[TaskHandle[Any]]"},
+          {"name": "return_exceptions", "kind": "keyword", "default": true, "type": "bool"}
+        ],
+        "returns": "list[Any]"
+      },
+      "history": {
+        "kind": "method",
+        "parameters": [{"name": "limit", "kind": "either", "default": true, "type": "int | None"}],
+        "returns": "tuple[TaskInfo, ...]"
+      },
+      "map": {
+        "kind": "method",
+        "parameters": [
+          {"name": "fn", "kind": "positional", "type": "Callable[..., Any]"},
+          {"name": "iterables", "kind": "args", "type": "Iterable[Any]"}
+        ],
+        "returns": "Iterator[Any]"
+      },
+      "run": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "fn", "kind": "positional", "type": "Callable[..., Any]"},
+          {"name": "args", "kind": "args", "type": "Any"},
+          {"name": "kwargs", "kind": "kwargs", "type": "Any"}
+        ],
+        "returns": "Any"
+      },
+      "runs_on": {
+        "kind": "method",
+        "parameters": [{"name": "loop", "kind": "either", "type": "asyncio.AbstractEventLoop"}],
+        "returns": "bool"
+      },
+      "shutdown": {
+        "kind": "method",
+        "parameters": [
+          {"name": "wait", "kind": "keyword", "default": true, "type": "bool"},
+          {"name": "cancel_pending", "kind": "keyword", "default": true, "type": "bool"},
+          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"}
+        ],
+        "returns": "None"
+      },
+      "stats": {"kind": "method", "returns": "PoolStats"},
+      "submit": {
+        "kind": "method",
+        "parameters": [
+          {"name": "fn", "kind": "positional", "type": "Callable[..., Any]"},
+          {"name": "args", "kind": "args", "type": "Any"},
+          {"name": "kwargs", "kind": "kwargs", "type": "Any"}
+        ],
+        "returns": "TaskHandle[Any]"
+      },
+      "subscribe": {
+        "kind": "method",
+        "parameters": [{"name": "observer", "kind": "either", "type": "PoolObserver"}],
+        "returns": "Callable[[], None]"
+      },
+      "with_options": {
+        "kind": "method",
+        "parameters": [{"name": "options", "kind": "kwargs", "type": "Any"}],
+        "returns": "Submitter"
+      }
+    },
+    "arche.pool.protocols:PoolSettings": {
+      "pool_async_concurrency": {"kind": "property", "returns": "int"},
+      "pool_backoff": {"kind": "property", "returns": "str"},
+      "pool_backoff_base": {"kind": "property", "returns": "float"},
+      "pool_backoff_jitter": {"kind": "property", "returns": "float"},
+      "pool_backoff_max": {"kind": "property", "returns": "float"},
+      "pool_history_max_rows": {"kind": "property", "returns": "int"},
+      "pool_history_path": {"kind": "property", "returns": "str"},
+      "pool_history_size": {"kind": "property", "returns": "int"},
+      "pool_log_tasks": {"kind": "property", "returns": "bool"},
+      "pool_loop": {"kind": "property", "returns": "str"},
+      "pool_overflow": {"kind": "property", "returns": "str"},
+      "pool_queue_size": {"kind": "property", "returns": "int"},
+      "pool_retries": {"kind": "property", "returns": "int"},
+      "pool_shutdown_timeout": {"kind": "property", "returns": "float"},
+      "pool_slow_task_seconds": {"kind": "property", "returns": "float"},
+      "pool_task_timeout": {"kind": "property", "returns": "float"},
+      "pool_thread_name_prefix": {"kind": "property", "returns": "str"},
+      "pool_threads": {"kind": "property", "returns": "int"}
+    },
+    "arche.settings.protocols:SettingsProtocol": {
+      "explain": {
+        "kind": "method",
+        "parameters": [{"name": "key", "kind": "either", "type": "str"}],
+        "returns": "Explanation"
+      },
+      "get": {
+        "kind": "method",
+        "parameters": [{"name": "key", "kind": "either", "type": "str"}],
+        "returns": "object"
+      },
+      "reload": {"kind": "method", "returns": "None"},
+      "reset": {
+        "kind": "method",
+        "parameters": [{"name": "key", "kind": "either", "type": "str"}],
+        "returns": "None"
+      },
+      "revision": {"kind": "property", "returns": "str"},
+      "set": {
+        "kind": "method",
+        "parameters": [
+          {"name": "key", "kind": "either", "type": "str"},
+          {"name": "value", "kind": "either", "type": "object"},
+          {"name": "persist", "kind": "keyword", "default": true, "type": "bool"}
+        ],
+        "returns": "None"
+      },
+      "snapshot": {"kind": "method", "returns": "Mapping[str, object]"},
+      "specs": {"kind": "method", "returns": "tuple[SettingSpec, ...]"},
+      "subscribe": {
+        "kind": "method",
+        "parameters": [
+          {"name": "listener", "kind": "either", "type": "SettingsListener"},
+          {"name": "keys", "kind": "either", "default": true, "type": "Collection[str] | None"}
+        ],
+        "returns": "Callable[[], None]"
+      },
+      "update": {
+        "kind": "method",
+        "parameters": [
+          {"name": "values", "kind": "either", "type": "Mapping[str, object]"},
+          {"name": "persist", "kind": "keyword", "default": true, "type": "bool"}
+        ],
+        "returns": "None"
+      },
+      "view": {
+        "kind": "method",
+        "parameters": [{"name": "section", "kind": "either", "type": "type[V]"}],
+        "returns": "V"
+      }
+    },
+    "nixstudio.auth.protocols:AuthProtocol": {
+      "authenticate": {
+        "kind": "async method",
+        "parameters": [{"name": "token", "kind": "either", "type": "str | None"}],
+        "returns": "Principal | None"
+      },
+      "authenticate_token": {
+        "kind": "async method",
+        "parameters": [{"name": "secret", "kind": "either", "type": "str | None"}],
+        "returns": "Principal | None"
+      },
+      "begin_login": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "provider", "kind": "either", "type": "str"},
+          {"name": "redirect", "kind": "either", "default": true, "type": "str | None"}
+        ],
+        "returns": "LoginStart"
+      },
+      "binding_cookie": {
+        "kind": "method",
+        "parameters": [{"name": "value", "kind": "either", "type": "str"}],
+        "returns": "CookieSpec"
+      },
+      "binding_cookie_name": {"kind": "property", "returns": "str"},
+      "check_origin": {
+        "kind": "method",
+        "parameters": [
+          {"name": "method", "kind": "either", "type": "str"},
+          {"name": "origin", "kind": "either", "type": "str | None"}
+        ],
+        "returns": "None"
+      },
+      "clear_binding_cookie": {"kind": "method", "returns": "CookieSpec"},
+      "clear_session_cookie": {"kind": "method", "returns": "CookieSpec"},
+      "complete_login": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "provider", "kind": "either", "type": "str"},
+          {"name": "code", "kind": "keyword", "type": "str"},
+          {"name": "state", "kind": "keyword", "type": "str"},
+          {"name": "binding", "kind": "keyword", "type": "str"},
+          {"name": "agent", "kind": "keyword", "default": true, "type": "str"},
+          {"name": "error", "kind": "keyword", "default": true, "type": "str | None"}
+        ],
+        "returns": "LoginResult"
+      },
+      "cookie_name": {"kind": "property", "returns": "str"},
+      "create_token": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "principal", "kind": "either", "type": "Principal"},
+          {"name": "name", "kind": "either", "type": "str"},
+          {"name": "scopes", "kind": "either", "type": "Iterable[str]"},
+          {"name": "ttl", "kind": "keyword", "default": true, "type": "float | None"}
+        ],
+        "returns": "IssuedToken"
+      },
+      "delete_account": {
+        "kind": "async method",
+        "parameters": [{"name": "principal", "kind": "either", "type": "Principal"}],
+        "returns": "Removal"
+      },
+      "demo_login": {
+        "kind": "async method",
+        "parameters": [{"name": "agent", "kind": "keyword", "default": true, "type": "str"}],
+        "returns": "LoginResult"
+      },
+      "failure_redirect": {
+        "kind": "method",
+        "parameters": [{"name": "code", "kind": "either", "type": "str"}],
+        "returns": "str"
+      },
+      "logout": {
+        "kind": "async method",
+        "parameters": [{"name": "principal", "kind": "either", "type": "Principal"}],
+        "returns": "None"
+      },
+      "mode": {"kind": "property", "returns": "str"},
+      "origins": {"kind": "method", "returns": "tuple[str, ...]"},
+      "purge": {
+        "kind": "async method",
+        "parameters": [{"name": "limit", "kind": "keyword", "default": true, "type": "int"}],
+        "returns": "PurgeReport"
+      },
+      "require_scope": {
+        "kind": "method",
+        "parameters": [
+          {"name": "principal", "kind": "either", "type": "Principal"},
+          {"name": "scope", "kind": "either", "type": "str"}
+        ],
+        "returns": "None"
+      },
+      "resolve": {
+        "kind": "async method",
+        "parameters": [{"name": "token", "kind": "either", "type": "str | None"}],
+        "returns": "Principal"
+      },
+      "revoke_session": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "principal", "kind": "either", "type": "Principal"},
+          {"name": "session_id", "kind": "either", "type": "str"}
+        ],
+        "returns": "None"
+      },
+      "revoke_token": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "principal", "kind": "either", "type": "Principal"},
+          {"name": "token_id", "kind": "either", "type": "str"}
+        ],
+        "returns": "None"
+      },
+      "safe_redirect": {
+        "kind": "method",
+        "parameters": [{"name": "target", "kind": "either", "type": "str | None"}],
+        "returns": "str | None"
+      },
+      "session_cookie": {
+        "kind": "method",
+        "parameters": [
+          {"name": "token", "kind": "either", "type": "str"},
+          {"name": "max_age", "kind": "either", "type": "int"}
+        ],
+        "returns": "CookieSpec"
+      },
+      "sessions": {
+        "kind": "async method",
+        "parameters": [{"name": "principal", "kind": "either", "type": "Principal"}],
+        "returns": "tuple[SessionRecord, ...]"
+      },
+      "stats": {"kind": "method", "returns": "AuthStats"},
+      "status": {"kind": "method", "returns": "AuthStatus"},
+      "tokens": {
+        "kind": "async method",
+        "parameters": [{"name": "principal", "kind": "either", "type": "Principal"}],
+        "returns": "tuple[TokenRecord, ...]"
+      }
+    },
+    "nixstudio.auth.protocols:AuthSettings": {
+      "auth_allowed_origins": {"kind": "property", "returns": "str"},
+      "auth_cookie_name": {"kind": "property", "returns": "str"},
+      "auth_cookie_samesite": {"kind": "property", "returns": "str"},
+      "auth_cookie_secure": {"kind": "property", "returns": "str"},
+      "auth_demo_enabled": {"kind": "property", "returns": "bool"},
+      "auth_demo_max_accounts": {"kind": "property", "returns": "int"},
+      "auth_demo_ttl": {"kind": "property", "returns": "float"},
+      "auth_frontend_url": {"kind": "property", "returns": "str"},
+      "auth_github_client_id": {"kind": "property", "returns": "str"},
+      "auth_github_client_secret": {"kind": "property", "returns": "str"},
+      "auth_google_client_id": {"kind": "property", "returns": "str"},
+      "auth_google_client_secret": {"kind": "property", "returns": "str"},
+      "auth_http_timeout": {"kind": "property", "returns": "float"},
+      "auth_login_ttl": {"kind": "property", "returns": "float"},
+      "auth_max_pending_logins": {"kind": "property", "returns": "int"},
+      "auth_max_sessions": {"kind": "property", "returns": "int"},
+      "auth_max_tokens": {"kind": "property", "returns": "int"},
+      "auth_mode": {"kind": "property", "returns": "str"},
+      "auth_public_url": {"kind": "property", "returns": "str"},
+      "auth_purge_interval": {"kind": "property", "returns": "float"},
+      "auth_session_max_age": {"kind": "property", "returns": "float"},
+      "auth_session_touch_interval": {"kind": "property", "returns": "float"},
+      "auth_session_ttl": {"kind": "property", "returns": "float"},
+      "auth_token_max_ttl": {"kind": "property", "returns": "float"},
+      "auth_token_ttl": {"kind": "property", "returns": "float"}
+    },
+    "nixstudio.catalog.protocols:CatalogProtocol": {
+      "get": {
+        "kind": "method",
+        "parameters": [{"name": "entry_id", "kind": "either", "type": "str"}],
+        "returns": "Entry"
+      },
+      "inject": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "entry_id", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "index", "kind": "keyword", "default": true, "type": "int | None"},
+          {"name": "expected_revision", "kind": "keyword", "default": true, "type": "int | None"},
+          {"name": "title", "kind": "keyword", "default": true, "type": "str | None"}
+        ],
+        "returns": "Injection"
+      },
+      "scripts": {"kind": "method", "returns": "Scripts"},
+      "search": {
+        "kind": "method",
+        "parameters": [
+          {"name": "query", "kind": "either", "default": true, "type": "str"},
+          {"name": "tag", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "level", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "needs", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "limit", "kind": "keyword", "default": true, "type": "int | None"},
+          {"name": "offset", "kind": "keyword", "default": true, "type": "int"}
+        ],
+        "returns": "Page[EntrySummary]"
+      },
+      "status": {"kind": "method", "returns": "CatalogStatus"},
+      "tags": {"kind": "method", "returns": "tuple[TagCount, ...]"}
+    },
+    "nixstudio.catalog.protocols:CatalogSettings": {
+      "catalog_default_page_size": {"kind": "property", "returns": "int"},
+      "catalog_max_page_size": {"kind": "property", "returns": "int"},
+      "catalog_new_notebook_tag": {"kind": "property", "returns": "str"},
+      "catalog_provenance": {"kind": "property", "returns": "bool"}
+    },
+    "nixstudio.closure.protocols:ClosureProtocol": {
+      "analysis": {
+        "kind": "async method",
+        "parameters": [{"name": "analysis_id", "kind": "either", "type": "str"}],
+        "returns": "Analysis"
+      },
+      "analyze": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "source", "kind": "either", "type": "SourceSpec"},
+          {"name": "root", "kind": "keyword", "default": true, "type": "str | None"}
+        ],
+        "returns": "Analysis"
+      },
+      "inspect": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "analysis_id", "kind": "either", "type": "str"},
+          {"name": "node", "kind": "either", "type": "str"}
+        ],
+        "returns": "NodeDetail"
+      },
+      "load": {
+        "kind": "async method",
+        "parameters": [{"name": "source", "kind": "either", "type": "SourceSpec"}],
+        "returns": "Closure"
+      },
+      "mermaid": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "analysis_id", "kind": "either", "type": "str"},
+          {"name": "direction", "kind": "keyword", "default": true, "type": "str"},
+          {"name": "limit", "kind": "keyword", "default": true, "type": "int | None"},
+          {"name": "reduce", "kind": "keyword", "default": true, "type": "bool"},
+          {"name": "highlight", "kind": "keyword", "default": true, "type": "str | None"}
+        ],
+        "returns": "str"
+      },
+      "status": {"kind": "method", "returns": "ClosureStatus"},
+      "weights": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "analysis_id", "kind": "either", "type": "str"},
+          {"name": "top", "kind": "keyword", "default": true, "type": "int | None"},
+          {"name": "by", "kind": "keyword", "default": true, "type": "str"}
+        ],
+        "returns": "Weights"
+      }
+    },
+    "nixstudio.closure.protocols:ClosureSettings": {
+      "closure_cache_size": {"kind": "property", "returns": "int"},
+      "closure_cache_ttl": {"kind": "property", "returns": "float"},
+      "closure_layout_sweeps": {"kind": "property", "returns": "int"},
+      "closure_max_input_bytes": {"kind": "property", "returns": "int"},
+      "closure_max_paths": {"kind": "property", "returns": "int"},
+      "closure_mermaid_limit": {"kind": "property", "returns": "int"},
+      "closure_samples": {"kind": "property", "returns": "bool"},
+      "closure_weights_top": {"kind": "property", "returns": "int"}
+    },
+    "nixstudio.diff.protocols:DiffProtocol": {
+      "closures": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "a", "kind": "either", "type": "SourceSpec"},
+          {"name": "b", "kind": "either", "type": "SourceSpec"}
+        ],
+        "returns": "ClosureDiff"
+      },
+      "derivations": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "a", "kind": "either", "type": "SourceSpec"},
+          {"name": "b", "kind": "either", "type": "SourceSpec"},
+          {"name": "root_a", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "root_b", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "recursive", "kind": "keyword", "default": true, "type": "bool"},
+          {"name": "max_depth", "kind": "keyword", "default": true, "type": "int | None"}
+        ],
+        "returns": "DerivationDiffResult"
+      },
+      "status": {"kind": "method", "returns": "DiffStatus"}
+    },
+    "nixstudio.diff.protocols:DiffSettings": {
+      "diff_context_lines": {"kind": "property", "returns": "int"},
+      "diff_flag_keys": {"kind": "property", "returns": "str"},
+      "diff_max_depth": {"kind": "property", "returns": "int"},
+      "diff_max_derivations": {"kind": "property", "returns": "int"},
+      "diff_max_input_bytes": {"kind": "property", "returns": "int"},
+      "diff_max_nodes": {"kind": "property", "returns": "int"},
+      "diff_max_value_chars": {"kind": "property", "returns": "int"},
+      "diff_samples": {"kind": "property", "returns": "bool"}
+    },
+    "nixstudio.nix.protocols:NixProtocol": {
+      "allows_installables": {"kind": "property", "returns": "bool"},
+      "available": {"kind": "property", "returns": "bool"},
+      "resolve_target": {
+        "kind": "method",
+        "parameters": [{"name": "target", "kind": "either", "type": "str"}],
+        "returns": "str"
+      },
+      "run": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "argv", "kind": "either", "type": "Sequence[str]"},
+          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"}
+        ],
+        "returns": "str"
+      },
+      "version": {"kind": "property", "returns": "str | None"}
+    },
+    "nixstudio.nix.protocols:NixSettings": {
+      "nix_allow_installables": {"kind": "property", "returns": "bool"},
+      "nix_args": {"kind": "property", "returns": "str"},
+      "nix_command": {"kind": "property", "returns": "str"},
+      "nix_max_output_bytes": {"kind": "property", "returns": "int"},
+      "nix_resolve_symlinks": {"kind": "property", "returns": "bool"},
+      "nix_timeout": {"kind": "property", "returns": "float"}
+    },
+    "nixstudio.notebooks.protocols:NotebooksProtocol": {
+      "add_cell": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "draft", "kind": "either", "type": "CellDraft"},
+          {"name": "index", "kind": "keyword", "default": true, "type": "int | None"},
+          {"name": "expected_revision", "kind": "keyword", "default": true, "type": "int | None"}
+        ],
+        "returns": "Change"
+      },
+      "add_cells": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "drafts", "kind": "either", "type": "Sequence[CellDraft]"},
+          {"name": "index", "kind": "keyword", "default": true, "type": "int | None"},
+          {"name": "expected_revision", "kind": "keyword", "default": true, "type": "int | None"}
+        ],
+        "returns": "Insertion"
+      },
+      "clear_outputs": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "cell_id", "kind": "either", "default": true, "type": "str | None"}
+        ],
+        "returns": "int"
+      },
+      "create": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "title", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "tags", "kind": "keyword", "default": true, "type": "Sequence[str]"},
+          {"name": "cells", "kind": "keyword", "default": true, "type": "Sequence[CellDraft]"}
+        ],
+        "returns": "Notebook"
+      },
+      "delete": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"}
+        ],
+        "returns": "None"
+      },
+      "delete_cell": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "cell_id", "kind": "either", "type": "str"},
+          {"name": "expected_revision", "kind": "keyword", "default": true, "type": "int | None"}
+        ],
+        "returns": "Change"
+      },
+      "duplicate": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "title", "kind": "keyword", "default": true, "type": "str | None"}
+        ],
+        "returns": "Notebook"
+      },
+      "erase_owner": {
+        "kind": "async method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "int"
+      },
+      "export": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "format", "kind": "either", "default": true, "type": "str"}
+        ],
+        "returns": "ExportedFile"
+      },
+      "formats": {"kind": "method", "returns": "tuple[FormatInfo, ...]"},
+      "get": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"}
+        ],
+        "returns": "Notebook"
+      },
+      "import_notebook": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "content", "kind": "either", "type": "str"},
+          {"name": "format", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "filename", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "title", "kind": "keyword", "default": true, "type": "str | None"}
+        ],
+        "returns": "tuple[Notebook, tuple[str, ...]]"
+      },
+      "list": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "tag", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "query", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "order", "kind": "keyword", "default": true, "type": "str"},
+          {"name": "limit", "kind": "keyword", "default": true, "type": "int | None"},
+          {"name": "offset", "kind": "keyword", "default": true, "type": "int"}
+        ],
+        "returns": "Page[NotebookSummary]"
+      },
+      "max_import_bytes": {"kind": "property", "returns": "int"},
+      "move_cell": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "cell_id", "kind": "either", "type": "str"},
+          {"name": "index", "kind": "either", "type": "int"},
+          {"name": "expected_revision", "kind": "keyword", "default": true, "type": "int | None"}
+        ],
+        "returns": "Change"
+      },
+      "run_cell": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "cell_id", "kind": "either", "type": "str"},
+          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"}
+        ],
+        "returns": "CellRun"
+      },
+      "search": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "query", "kind": "either", "default": true, "type": "str"},
+          {"name": "tag", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "kind", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "limit", "kind": "keyword", "default": true, "type": "int | None"}
+        ],
+        "returns": "tuple[SearchHit, ...]"
+      },
+      "stream_cell": {
+        "kind": "method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "cell_id", "kind": "either", "type": "str"},
+          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"}
+        ],
+        "returns": "AsyncIterator[NotebookEvent]"
+      },
+      "stream_notebook": {
+        "kind": "method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "cells", "kind": "keyword", "default": true, "type": "Sequence[str] | None"},
+          {"name": "stop_on_error", "kind": "keyword", "default": true, "type": "bool"},
+          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"}
+        ],
+        "returns": "AsyncIterator[NotebookEvent]"
+      },
+      "tags": {
+        "kind": "async method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "tuple[TagCount, ...]"
+      },
+      "update": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "title", "kind": "keyword", "default": true, "type": "str | None"},
+          {"name": "tags", "kind": "keyword", "default": true, "type": "Sequence[str] | None"},
+          {
+            "name": "metadata",
+            "kind": "keyword",
+            "default": true,
+            "type": "Mapping[str, object] | None"
+          },
+          {"name": "expected_revision", "kind": "keyword", "default": true, "type": "int | None"}
+        ],
+        "returns": "NotebookSummary"
+      },
+      "update_cell": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "notebook_id", "kind": "either", "type": "str"},
+          {"name": "cell_id", "kind": "either", "type": "str"},
+          {"name": "patch", "kind": "either", "type": "CellPatch"},
+          {"name": "expected_revision", "kind": "keyword", "default": true, "type": "int | None"}
+        ],
+        "returns": "Change"
+      }
+    },
+    "nixstudio.notebooks.protocols:NotebooksSettings": {
+      "notebooks_default_page_size": {"kind": "property", "returns": "int"},
+      "notebooks_max_cell_bytes": {"kind": "property", "returns": "int"},
+      "notebooks_max_cells": {"kind": "property", "returns": "int"},
+      "notebooks_max_import_bytes": {"kind": "property", "returns": "int"},
+      "notebooks_max_metadata_bytes": {"kind": "property", "returns": "int"},
+      "notebooks_max_notebook_bytes": {"kind": "property", "returns": "int"},
+      "notebooks_max_notebooks": {"kind": "property", "returns": "int"},
+      "notebooks_max_output_bytes": {"kind": "property", "returns": "int"},
+      "notebooks_max_page_size": {"kind": "property", "returns": "int"},
+      "notebooks_max_tag_length": {"kind": "property", "returns": "int"},
+      "notebooks_max_tags": {"kind": "property", "returns": "int"},
+      "notebooks_max_title_length": {"kind": "property", "returns": "int"},
+      "notebooks_store_outputs": {"kind": "property", "returns": "bool"}
+    },
+    "nixstudio.runner.protocols:RunnerProtocol": {
+      "run": {
+        "kind": "async method",
+        "parameters": [{"name": "request", "kind": "either", "type": "RunRequest"}],
+        "returns": "Execution"
+      },
+      "status": {"kind": "method", "returns": "RunnerStatus"},
+      "stream": {
+        "kind": "method",
+        "parameters": [{"name": "request", "kind": "either", "type": "RunRequest"}],
+        "returns": "AsyncIterator[RunEvent]"
+      }
+    },
+    "nixstudio.runner.protocols:RunnerSettings": {
+      "runner_bash_binary": {"kind": "property", "returns": "str"},
+      "runner_bash_enabled": {"kind": "property", "returns": "bool"},
+      "runner_concurrency": {"kind": "property", "returns": "int"},
+      "runner_cpu_factor": {"kind": "property", "returns": "float"},
+      "runner_file_limit_mb": {"kind": "property", "returns": "int"},
+      "runner_max_code_bytes": {"kind": "property", "returns": "int"},
+      "runner_max_output_bytes": {"kind": "property", "returns": "int"},
+      "runner_max_timeout": {"kind": "property", "returns": "float"},
+      "runner_memory_limit_mb": {"kind": "property", "returns": "int"},
+      "runner_mode": {"kind": "property", "returns": "str"},
+      "runner_nix_args": {"kind": "property", "returns": "str"},
+      "runner_nix_instantiate": {"kind": "property", "returns": "str"},
+      "runner_queue_size": {"kind": "property", "returns": "int"},
+      "runner_timeout": {"kind": "property", "returns": "float"}
+    },
+    "nixstudio.terminal.protocols:TerminalProtocol": {
+      "close": {
+        "kind": "method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "session_id", "kind": "either", "type": "str"}
+        ],
+        "returns": "None"
+      },
+      "commands": {"kind": "method", "returns": "tuple[CommandInfo, ...]"},
+      "execute": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "session_id", "kind": "either", "type": "str"},
+          {"name": "line", "kind": "either", "type": "str"}
+        ],
+        "returns": "Turn"
+      },
+      "get": {
+        "kind": "method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "session_id", "kind": "either", "type": "str"}
+        ],
+        "returns": "SessionInfo"
+      },
+      "history": {
+        "kind": "method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "session_id", "kind": "either", "type": "str"},
+          {"name": "limit", "kind": "either", "default": true, "type": "int | None"}
+        ],
+        "returns": "tuple[HistoryEntry, ...]"
+      },
+      "open": {
+        "kind": "method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "hostname", "kind": "keyword", "default": true, "type": "str | None"}
+        ],
+        "returns": "SessionInfo"
+      },
+      "sessions": {
+        "kind": "method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "tuple[SessionInfo, ...]"
+      },
+      "status": {"kind": "method", "returns": "TerminalStatus"}
+    },
+    "nixstudio.terminal.protocols:TerminalSettings": {
+      "terminal_eval_enabled": {"kind": "property", "returns": "bool"},
+      "terminal_history_size": {"kind": "property", "returns": "int"},
+      "terminal_hostname": {"kind": "property", "returns": "str"},
+      "terminal_max_file_bytes": {"kind": "property", "returns": "int"},
+      "terminal_max_files": {"kind": "property", "returns": "int"},
+      "terminal_max_line_bytes": {"kind": "property", "returns": "int"},
+      "terminal_max_output_bytes": {"kind": "property", "returns": "int"},
+      "terminal_max_sessions": {"kind": "property", "returns": "int"},
+      "terminal_session_ttl": {"kind": "property", "returns": "float"},
+      "terminal_user": {"kind": "property", "returns": "str"}
+    }
+  },
+  "connections": [
+    {
+      "consumer": "arche.ext.database",
+      "protocol": "arche.ext.database.protocols:DatabaseSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "arche.ext.database",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "arche.ext.database",
+      "protocol": "arche.pool.protocols:PoolProtocol",
+      "provider": "arche.pool"
+    },
+    {
+      "consumer": "arche.limits",
+      "protocol": "arche.limits.protocols:LimitsSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "arche.limits",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "arche.logging",
+      "protocol": "arche.logging.protocols:LoggingSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "arche.pool",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "arche.pool",
+      "protocol": "arche.pool.protocols:PoolSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "arche.settings",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.auth",
+      "protocol": "arche.ext.database.protocols:DatabaseProtocol",
+      "provider": "arche.ext.database",
+      "required": true
+    },
+    {
+      "consumer": "nixstudio.auth",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.auth",
+      "protocol": "nixstudio.auth.protocols:AuthSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "nixstudio.auth",
+      "protocol": "nixstudio.notebooks.protocols:NotebooksProtocol",
+      "provider": "nixstudio.notebooks",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.auth",
+      "protocol": "nixstudio.terminal.protocols:TerminalProtocol",
+      "provider": "nixstudio.terminal",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.catalog",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.catalog",
+      "protocol": "nixstudio.catalog.protocols:CatalogSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "nixstudio.catalog",
+      "protocol": "nixstudio.notebooks.protocols:NotebooksProtocol",
+      "provider": "nixstudio.notebooks",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.closure",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.closure",
+      "protocol": "arche.pool.protocols:PoolProtocol",
+      "provider": "arche.pool",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.closure",
+      "protocol": "nixstudio.closure.protocols:ClosureSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "nixstudio.closure",
+      "protocol": "nixstudio.nix.protocols:NixProtocol",
+      "provider": "nixstudio.nix",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.diff",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.diff",
+      "protocol": "arche.pool.protocols:PoolProtocol",
+      "provider": "arche.pool",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.diff",
+      "protocol": "nixstudio.closure.protocols:ClosureProtocol",
+      "provider": "nixstudio.closure",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.diff",
+      "protocol": "nixstudio.diff.protocols:DiffSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "nixstudio.diff",
+      "protocol": "nixstudio.nix.protocols:NixProtocol",
+      "provider": "nixstudio.nix",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.nix",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.nix",
+      "protocol": "nixstudio.nix.protocols:NixSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "nixstudio.notebooks",
+      "protocol": "arche.ext.database.protocols:DatabaseProtocol",
+      "provider": "arche.ext.database",
+      "required": true
+    },
+    {
+      "consumer": "nixstudio.notebooks",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.notebooks",
+      "protocol": "nixstudio.notebooks.protocols:NotebooksSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "nixstudio.notebooks",
+      "protocol": "nixstudio.runner.protocols:RunnerProtocol",
+      "provider": "nixstudio.runner",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.runner",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.runner",
+      "protocol": "arche.pool.protocols:PoolProtocol",
+      "provider": "arche.pool",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.runner",
+      "protocol": "nixstudio.runner.protocols:RunnerSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "nixstudio.terminal",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.terminal",
+      "protocol": "nixstudio.runner.protocols:RunnerProtocol",
+      "provider": "nixstudio.runner",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.terminal",
+      "protocol": "nixstudio.terminal.protocols:TerminalSettings",
+      "provider": "arche.settings"
+    }
+  ],
+  "settings": {
+    "auth_allowed_origins": {"owner": "nixstudio.auth", "default": ""},
+    "auth_cookie_name": {"owner": "nixstudio.auth", "default": "nixstudio_session"},
+    "auth_cookie_samesite": {"owner": "nixstudio.auth", "default": "lax"},
+    "auth_cookie_secure": {"owner": "nixstudio.auth", "default": "auto"},
+    "auth_demo_enabled": {"owner": "nixstudio.auth", "default": true},
+    "auth_demo_max_accounts": {"owner": "nixstudio.auth", "default": 200},
+    "auth_demo_ttl": {"owner": "nixstudio.auth", "default": 86400.0},
+    "auth_frontend_url": {"owner": "nixstudio.auth", "default": "http://localhost:5173"},
+    "auth_github_client_id": {"owner": "nixstudio.auth", "default": ""},
+    "auth_github_client_secret": {"owner": "nixstudio.auth", "default": ""},
+    "auth_google_client_id": {"owner": "nixstudio.auth", "default": ""},
+    "auth_google_client_secret": {"owner": "nixstudio.auth", "default": ""},
+    "auth_http_timeout": {"owner": "nixstudio.auth", "default": 10.0},
+    "auth_login_ttl": {"owner": "nixstudio.auth", "default": 600.0},
+    "auth_max_pending_logins": {"owner": "nixstudio.auth", "default": 2000},
+    "auth_max_sessions": {"owner": "nixstudio.auth", "default": 10},
+    "auth_max_tokens": {"owner": "nixstudio.auth", "default": 20},
+    "auth_mode": {"owner": "nixstudio.auth", "default": "required"},
+    "auth_public_url": {"owner": "nixstudio.auth", "default": "http://localhost:8000"},
+    "auth_purge_interval": {"owner": "nixstudio.auth", "default": 300.0},
+    "auth_session_max_age": {"owner": "nixstudio.auth", "default": 2592000.0},
+    "auth_session_touch_interval": {"owner": "nixstudio.auth", "default": 300.0},
+    "auth_session_ttl": {"owner": "nixstudio.auth", "default": 604800.0},
+    "auth_token_max_ttl": {"owner": "nixstudio.auth", "default": 31536000.0},
+    "auth_token_ttl": {"owner": "nixstudio.auth", "default": 7776000.0},
+    "catalog_default_page_size": {"owner": "nixstudio.catalog", "default": 20},
+    "catalog_max_page_size": {"owner": "nixstudio.catalog", "default": 100},
+    "catalog_new_notebook_tag": {"owner": "nixstudio.catalog", "default": "catalog"},
+    "catalog_provenance": {"owner": "nixstudio.catalog", "default": true},
+    "closure_cache_size": {"owner": "nixstudio.closure", "default": 16},
+    "closure_cache_ttl": {"owner": "nixstudio.closure", "default": 3600.0},
+    "closure_layout_sweeps": {"owner": "nixstudio.closure", "default": 4},
+    "closure_max_input_bytes": {"owner": "nixstudio.closure", "default": 33554432},
+    "closure_max_paths": {"owner": "nixstudio.closure", "default": 20000},
+    "closure_mermaid_limit": {"owner": "nixstudio.closure", "default": 150},
+    "closure_samples": {"owner": "nixstudio.closure", "default": true},
+    "closure_weights_top": {"owner": "nixstudio.closure", "default": 20},
+    "db_auto_migrate": {"owner": "arche.ext.database", "default": true},
+    "db_busy_timeout": {"owner": "arche.ext.database", "default": 5.0},
+    "db_foreign_keys": {"owner": "arche.ext.database", "default": true},
+    "db_path": {"owner": "arche.ext.database", "default": "state/arche.sqlite3"},
+    "db_wal": {"owner": "arche.ext.database", "default": true},
+    "diff_context_lines": {"owner": "nixstudio.diff", "default": 3},
+    "diff_flag_keys": {
+      "owner": "nixstudio.diff",
+      "default": "CFLAGS,CXXFLAGS,CPPFLAGS,LDFLAGS,NIX_CFLAGS_COMPILE,NIX_LDFLAGS,RUSTFLAGS,GOFLAGS,configureFlags,cmakeFlags,mesonFlags,makeFlags,buildFlags,installFlags,checkFlags"
+    },
+    "diff_max_depth": {"owner": "nixstudio.diff", "default": 6},
+    "diff_max_derivations": {"owner": "nixstudio.diff", "default": 10000},
+    "diff_max_input_bytes": {"owner": "nixstudio.diff", "default": 33554432},
+    "diff_max_nodes": {"owner": "nixstudio.diff", "default": 300},
+    "diff_max_value_chars": {"owner": "nixstudio.diff", "default": 20000},
+    "diff_samples": {"owner": "nixstudio.diff", "default": true},
+    "limits_enabled": {"owner": "arche.limits", "default": true},
+    "limits_max_keys": {"owner": "arche.limits", "default": 10000},
+    "limits_overrides": {"owner": "arche.limits", "default": ""},
+    "log_capture_caller": {"owner": "arche.logging", "default": false},
+    "log_color": {"owner": "arche.logging", "default": true},
+    "log_console": {"owner": "arche.logging", "default": true},
+    "log_dir": {"owner": "arche.logging", "default": "logs"},
+    "log_file_name": {"owner": "arche.logging", "default": "app.log"},
+    "log_format": {"owner": "arche.logging", "default": "text"},
+    "log_hashed_names": {"owner": "arche.logging", "default": false},
+    "log_level": {"owner": "arche.logging", "default": 20},
+    "log_max_bytes": {"owner": "arche.logging", "default": 10485760},
+    "log_max_files": {"owner": "arche.logging", "default": 10},
+    "log_queue_size": {"owner": "arche.logging", "default": 10000},
+    "log_sqlite_max_rows": {"owner": "arche.logging", "default": 100000},
+    "log_sqlite_path": {"owner": "arche.logging", "default": "logs/arche-logs.sqlite3"},
+    "log_to_file": {"owner": "arche.logging", "default": false},
+    "log_to_sqlite": {"owner": "arche.logging", "default": false},
+    "log_use_queue": {"owner": "arche.logging", "default": false},
+    "nix_allow_installables": {"owner": "nixstudio.nix", "default": false},
+    "nix_args": {"owner": "nixstudio.nix", "default": "--extra-experimental-features nix-command"},
+    "nix_command": {"owner": "nixstudio.nix", "default": "nix"},
+    "nix_max_output_bytes": {"owner": "nixstudio.nix", "default": 33554432},
+    "nix_resolve_symlinks": {"owner": "nixstudio.nix", "default": true},
+    "nix_timeout": {"owner": "nixstudio.nix", "default": 30.0},
+    "notebooks_default_page_size": {"owner": "nixstudio.notebooks", "default": 50},
+    "notebooks_max_cell_bytes": {"owner": "nixstudio.notebooks", "default": 262144},
+    "notebooks_max_cells": {"owner": "nixstudio.notebooks", "default": 500},
+    "notebooks_max_import_bytes": {"owner": "nixstudio.notebooks", "default": 5242880},
+    "notebooks_max_metadata_bytes": {"owner": "nixstudio.notebooks", "default": 65536},
+    "notebooks_max_notebook_bytes": {"owner": "nixstudio.notebooks", "default": 5242880},
+    "notebooks_max_notebooks": {"owner": "nixstudio.notebooks", "default": 1000},
+    "notebooks_max_output_bytes": {"owner": "nixstudio.notebooks", "default": 262144},
+    "notebooks_max_page_size": {"owner": "nixstudio.notebooks", "default": 200},
+    "notebooks_max_tag_length": {"owner": "nixstudio.notebooks", "default": 40},
+    "notebooks_max_tags": {"owner": "nixstudio.notebooks", "default": 20},
+    "notebooks_max_title_length": {"owner": "nixstudio.notebooks", "default": 200},
+    "notebooks_store_outputs": {"owner": "nixstudio.notebooks", "default": true},
+    "pool_async_concurrency": {"owner": "arche.pool", "default": 64},
+    "pool_backoff": {"owner": "arche.pool", "default": "exponential"},
+    "pool_backoff_base": {"owner": "arche.pool", "default": 0.1},
+    "pool_backoff_jitter": {"owner": "arche.pool", "default": 0.1},
+    "pool_backoff_max": {"owner": "arche.pool", "default": 30.0},
+    "pool_history_max_rows": {"owner": "arche.pool", "default": 10000},
+    "pool_history_path": {"owner": "arche.pool", "default": ""},
+    "pool_history_size": {"owner": "arche.pool", "default": 100},
+    "pool_log_tasks": {"owner": "arche.pool", "default": false},
+    "pool_loop": {"owner": "arche.pool", "default": "auto"},
+    "pool_overflow": {"owner": "arche.pool", "default": "block"},
+    "pool_queue_size": {"owner": "arche.pool", "default": 1000},
+    "pool_retries": {"owner": "arche.pool", "default": 0},
+    "pool_shutdown_timeout": {"owner": "arche.pool", "default": 30.0},
+    "pool_slow_task_seconds": {"owner": "arche.pool", "default": 0.0},
+    "pool_task_timeout": {"owner": "arche.pool", "default": 0.0},
+    "pool_thread_name_prefix": {"owner": "arche.pool", "default": "arche-pool"},
+    "pool_threads": {"owner": "arche.pool", "default": 4},
+    "runner_bash_binary": {"owner": "nixstudio.runner", "default": "bash"},
+    "runner_bash_enabled": {"owner": "nixstudio.runner", "default": false},
+    "runner_concurrency": {"owner": "nixstudio.runner", "default": 4},
+    "runner_cpu_factor": {"owner": "nixstudio.runner", "default": 4.0},
+    "runner_file_limit_mb": {"owner": "nixstudio.runner", "default": 64},
+    "runner_max_code_bytes": {"owner": "nixstudio.runner", "default": 65536},
+    "runner_max_output_bytes": {"owner": "nixstudio.runner", "default": 262144},
+    "runner_max_timeout": {"owner": "nixstudio.runner", "default": 60.0},
+    "runner_memory_limit_mb": {"owner": "nixstudio.runner", "default": 2048},
+    "runner_mode": {"owner": "nixstudio.runner", "default": "auto"},
+    "runner_nix_args": {"owner": "nixstudio.runner", "default": "--option restrict-eval true"},
+    "runner_nix_instantiate": {"owner": "nixstudio.runner", "default": "nix-instantiate"},
+    "runner_queue_size": {"owner": "nixstudio.runner", "default": 16},
+    "runner_timeout": {"owner": "nixstudio.runner", "default": 10.0},
+    "terminal_eval_enabled": {"owner": "nixstudio.terminal", "default": true},
+    "terminal_history_size": {"owner": "nixstudio.terminal", "default": 200},
+    "terminal_hostname": {"owner": "nixstudio.terminal", "default": "nixos"},
+    "terminal_max_file_bytes": {"owner": "nixstudio.terminal", "default": 16384},
+    "terminal_max_files": {"owner": "nixstudio.terminal", "default": 200},
+    "terminal_max_line_bytes": {"owner": "nixstudio.terminal", "default": 4096},
+    "terminal_max_output_bytes": {"owner": "nixstudio.terminal", "default": 65536},
+    "terminal_max_sessions": {"owner": "nixstudio.terminal", "default": 8},
+    "terminal_session_ttl": {"owner": "nixstudio.terminal", "default": 1800.0},
+    "terminal_user": {"owner": "nixstudio.terminal", "default": "demo"}
+  }
+}

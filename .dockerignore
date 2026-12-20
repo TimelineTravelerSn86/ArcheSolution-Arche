@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+.direnv
+.devenv
+.env
+state
+web
+tests
+docs
+examples
+**/__pycache__
+**/*.pyc
+.mypy_cache
+.pytest_cache
+.ruff_cache

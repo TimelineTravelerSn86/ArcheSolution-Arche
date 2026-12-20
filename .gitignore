@@ -1,0 +1,24 @@
+# devenv / direnv / nix
+.devenv*
+.direnv/
+devenv.local.nix
+devenv.local.yaml
+.pre-commit-config.yaml
+result
+.vscode
+status.txt
+
+# python
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+dist/
+
+# secrets and local config
+.env
+
+state/
+result.txt
