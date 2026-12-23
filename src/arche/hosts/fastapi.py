@@ -18,11 +18,12 @@ from typing import Any
 from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from arche.core import LogTarget
+from arche.core import LogTarget, Status
 from arche.engine import Engine
 from arche.hosts.asgi import REQUEST_ID_HEADER, RequestContextMiddleware
 from arche.hosts.health import health_payload
 from arche.logging.protocols import LoggerProtocol
+from arche.telemetry import Sample, TelemetryMiddleware, TelemetryProtocol
 
 
 def _engine_of(request: Request) -> Engine:
@@ -112,7 +113,41 @@ def install(
         slow_seconds=slow_request_seconds,
     )
     app.include_router(_health_router(engine, health_path))
+    instrument(app, engine)
     return app
+
+
+def instrument(app: FastAPI, engine: Engine) -> None:
+    """If the engine has telemetry: trace and count every request, serve the metrics path, and
+    report the health of each component as gauges. Added last, so it is the outermost layer and
+    its span contains everything else (including the request-id and access-log layer)."""
+    telemetry = engine.get_optional(TelemetryProtocol)
+    if telemetry is None:
+        return
+    app.add_middleware(
+        TelemetryMiddleware,
+        telemetry=lambda: telemetry,
+        path=lambda: telemetry.exposure().path,
+        token=lambda: telemetry.exposure().token,
+        enabled=lambda: telemetry.exposure().enabled,
+    )
+
+    async def components() -> list[Sample]:
+        report = await engine.health()
+        down = Status.DOWN
+        samples = [Sample("arche_up", int(report.status is not down), help="1 unless down.")]
+        for name, health in sorted(report.components.items()):
+            labels = {"component": name}
+            up_help = "1 unless the component is down."
+            up = int(health.status is not down)
+            samples.append(Sample("arche_component_up", up, labels, up_help))
+            degraded = int(health.status is Status.DEGRADED)
+            samples.append(
+                Sample("arche_component_degraded", degraded, labels, "1 while degraded.")
+            )
+        return samples
+
+    telemetry.collect(components)
 
 
 def create_app(
