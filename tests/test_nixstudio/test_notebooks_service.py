@@ -993,7 +993,13 @@ async def test_a_search_needs_something_to_look_for_and_is_bounded(svc, ctx):
 
 
 # -- the real thing -----------------------------------------------------------------------
-@scenario({"ARCHE_RUNNER_MODE": "auto", "ARCHE_RUNNER_BASH_ENABLED": "true"})
+@scenario(
+    {
+        "ARCHE_RUNNER_MODE": "auto",
+        "ARCHE_RUNNER_BASH_ENABLED": "true",
+        "ARCHE_RUNNER_SANDBOX": "none",
+    }
+)
 async def test_a_real_bash_cell_runs_and_its_output_is_stored_with_the_notebook(svc, ctx):
     import shutil
 
