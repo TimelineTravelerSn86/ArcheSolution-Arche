@@ -15,6 +15,7 @@ from arche.ext.database import DatabaseApi
 from arche.hosts.fastapi import create_app as create_host_app
 from arche.limits import LimitsApi
 from arche.settings import SettingsApi
+from arche.telemetry import TelemetryApi
 from nixstudio._meta import VERSION
 from nixstudio.api.auth_routes import router as auth_router
 from nixstudio.api.catalog_routes import router as catalog_router
@@ -54,6 +55,7 @@ def build_engine(
     terminal: TerminalApi | None = None,
     auth: AuthApi | None = None,
     limits: LimitsApi | None = None,
+    telemetry: TelemetryApi | None = None,
     **engine_options: Any,
 ) -> Engine:
     """Settings, logging, the pool, and Nix Studio's own extensions, in a working order.
@@ -65,6 +67,7 @@ def build_engine(
     engine = standard(settings=settings, **engine_options)
     engine.use(database or DatabaseApi())
     engine.use(limits or LimitsApi(rules=RULES))  # who may ask how often
+    engine.use(telemetry or TelemetryApi())  # what it is doing: metrics and traces
     # the catalog teaches the simulated runner its examples, so they answer with no Nix installed
     engine.use(runner or RunnerApi(scripts=curated_scripts()))
     engine.use(notebooks or NotebooksApi())
