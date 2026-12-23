@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from arche.core import SettingRef, SettingsView
-from arche.core.casts import positive_int, to_bool
+from arche.core.casts import one_of, positive_int, to_bool
 from arche.limits.models import parse_overrides
 
 
@@ -16,6 +16,14 @@ def _overrides(value: object) -> str:
 class LimitsConfig(SettingsView):
     enabled = SettingRef(
         "limits_enabled", True, to_bool, "Turn rate limits on. Off, every request is admitted."
+    )
+    store = SettingRef(
+        "limits_store",
+        "memory",
+        one_of("memory", "database"),
+        '"memory" keeps allowances in this process, which is right for one process. "database" '
+        "keeps them in the shared database, so that several server processes on one machine "
+        "draw on the same allowances (each decision is a small write).",
     )
     max_keys = SettingRef(
         "limits_max_keys",
