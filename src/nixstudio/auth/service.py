@@ -25,6 +25,7 @@ from typing import Any
 
 from arche.core import DeferredLogger, LogTarget
 from arche.ext.database import DatabaseProtocol
+from arche.telemetry import Sample, TelemetryProtocol
 from nixstudio.auth.cookies import CookieSpec
 from nixstudio.auth.errors import (
     AuthBusyError,
@@ -33,6 +34,7 @@ from nixstudio.auth.errors import (
     AuthUnavailableError,
     DemoDisabledError,
     DemoLimitError,
+    DemoPasswordError,
     InsufficientScopeError,
     InvalidTokenRequestError,
     LoginError,
@@ -63,6 +65,7 @@ from nixstudio.auth.models import (
     User,
     UserKind,
 )
+from nixstudio.auth.network import client_address
 from nixstudio.auth.properties import AuthConfig
 from nixstudio.auth.protocols import (
     AccountStore,
@@ -127,10 +130,45 @@ class AuthService:
         self._identifier = identifier
         self._last_purge = float("-inf")
         self._log = DeferredLogger()
+        self._events: Any = None
         if logger is not None:
             self._log.attach(logger)
 
     # -- wiring (modules may be connected after the service exists) -------------------
+    def use_telemetry(self, telemetry: TelemetryProtocol) -> None:
+        """Count sign-ins, demo accounts and tokens, and report how many accounts exist."""
+        if self._events is not None:
+            return
+        self._events = telemetry.counter(
+            "nixstudio_auth_events_total",
+            "Sign-ins by provider, demo accounts started, API tokens made and revoked.",
+            ("event",),
+        )
+        telemetry.collect(self._account_samples)
+
+    def _count(self, event: str) -> None:
+        if self._events is not None:
+            self._events.inc(event=event)
+
+    async def _account_samples(self) -> list[Sample]:
+        """How many of each exist, read from the database at the moment of a scrape."""
+        try:
+            _, store = self._storage()
+        except Exception:
+            return []  # no storage yet: nothing to report
+        stats = await self._io(store.stats)
+        return [
+            Sample(
+                "nixstudio_accounts",
+                stats.users - stats.demo_users,
+                {"kind": "member"},
+                "Accounts.",
+            ),
+            Sample("nixstudio_accounts", stats.demo_users, {"kind": "demo"}),
+            Sample("nixstudio_sessions", stats.sessions, help="Signed-in sessions."),
+            Sample("nixstudio_api_tokens", stats.tokens, help="API tokens that exist."),
+        ]
+
     def attach_logger(self, logger: LogTarget) -> None:
         self._log.attach(logger)
 
@@ -186,6 +224,7 @@ class AuthService:
             demo_enabled=config.demo_enabled,
             demo_ttl=config.demo_ttl,
             secure_cookies=config.secure,
+            demo_needs_password=bool(config.demo_password),
         )
 
     def stats(self) -> AuthStats:
@@ -309,6 +348,7 @@ class AuthService:
             raise LoginError("provider", str(exc)) from exc
         now = self._clock()
         user, token, session = await self._io(self._sign_in, provider, identity, agent, now)
+        self._count(f"login.{provider}")
         self._log.info("signed in", provider=provider, user=user.id)
         return LoginResult(
             user=user,
@@ -374,10 +414,16 @@ class AuthService:
         return token, record
 
     # -- demo accounts ----------------------------------------------------------------
-    async def demo_login(self, *, agent: str = "") -> LoginResult:
+    def client_address(self, peer: str | None, forwarded_for: str | None) -> str:
+        return client_address(peer, forwarded_for, self._config.trusted_proxies)
+
+    async def demo_login(self, *, agent: str = "", password: str | None = None) -> LoginResult:
         config = self._config
         if not config.demo_enabled:
             raise DemoDisabledError("demo accounts are switched off on this server")
+        required = config.demo_password
+        if required and not same(password or "", required):
+            raise DemoPasswordError("this server asks for a password to start a demo account")
         await self._maybe_purge()
         now = self._clock()
         ttl, limit = config.demo_ttl, config.demo_max_accounts
@@ -405,6 +451,7 @@ class AuthService:
             return user, token, record
 
         user, token, session = await self._io(unit)
+        self._count("demo_created")
         self._log.info("demo account created", user=user.id)
         return LoginResult(user, token, session, config.frontend_url, max(1, int(ttl)))
 
@@ -536,6 +583,7 @@ class AuthService:
                 store.add_token(record, hash_token(secret))
 
         await self._io(unit)
+        self._count("token_created")
         self._log.info(
             "api token created", user=record.user_id, token=record.id, scopes=list(record.scopes)
         )  # never the secret
@@ -555,6 +603,7 @@ class AuthService:
         gone: bool = await self._io(store.delete_token, principal.user.id, token_id)
         if not gone:
             raise AuthTokenNotFoundError(f"no API token {token_id!r}")
+        self._count("token_revoked")
         self._log.info("api token revoked", user=principal.user.id, token=token_id)
 
     # -- sessions and accounts --------------------------------------------------------
