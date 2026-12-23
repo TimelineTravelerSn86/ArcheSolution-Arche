@@ -22,7 +22,7 @@ from nixstudio.notebooks import (
     NotebooksProtocol,
     RevisionConflictError,
 )
-from nixstudio.runner import RunnerApi
+from nixstudio.runner import CellKind, RunnerApi, RunnerDisabledError
 
 
 def served(body):
@@ -45,7 +45,7 @@ def served(body):
                     async def call(method, path, **arguments):
                         function, _ = api.routes.router.routes[(method, path)]
                         wanted = inspect.signature(function).parameters  # /formats has no owner
-                        given = {"service": service, "owner": "demo", **arguments}
+                        given = {"service": service, "owner": "demo", "bash": True, **arguments}
                         return await function(**{k: v for k, v in given.items() if k in wanted})
 
                     return await body(api, service, call)
@@ -404,6 +404,7 @@ async def test_the_default_engine_is_made_of_these_extensions(api, service, call
         "arche.logging",
         "arche.pool",
         "arche.ext.database",
+        "arche.telemetry",
         "arche.limits",
         "nixstudio.runner",
         "nixstudio.notebooks",
@@ -539,11 +540,11 @@ async def test_a_notebook_run_refuses_an_unknown_notebook_before_opening(api, se
 @served
 async def test_the_one_off_run_streams_too_and_maps_refusals_to_http_errors(api, service, call):
     runner = service._runner
-    ok = await api.runner_routes.stream_run(api.schemas.RunIn(code="1 + 1"), runner)
+    ok = await api.runner_routes.stream_run(api.schemas.RunIn(code="1 + 1"), runner, True)
     assert ok.media_type == "text/event-stream"
     assert event_names(await read_frames(ok)) == ["started", "output", "finished"]
     with pytest.raises(api.runner_routes.HTTPException) as empty:
-        await api.runner_routes.stream_run(api.schemas.RunIn(code="   "), runner)
+        await api.runner_routes.stream_run(api.schemas.RunIn(code="   "), runner, True)
     assert empty.value.status_code == 422
 
     class Busy:
@@ -553,5 +554,83 @@ async def test_the_one_off_run_streams_too_and_maps_refusals_to_http_errors(api,
             raise RunnerBusyError("too many cells")
 
     with pytest.raises(api.runner_routes.HTTPException) as busy:
-        await api.runner_routes.stream_run(api.schemas.RunIn(code="1"), Busy())
+        await api.runner_routes.stream_run(api.schemas.RunIn(code="1"), Busy(), True)
     assert busy.value.status_code == 429 and busy.value.headers == {"Retry-After": "1"}
+
+
+# -- a caller who may not run bash --------------------------------------------------------
+async def with_a_bash_cell(api, service):
+    return await service.create(
+        "demo",
+        cells=[
+            api.schemas.CellIn(source="1 + 1").to_draft(),
+            api.schemas.CellIn(kind="bash", source="echo hello").to_draft(),
+            api.schemas.CellIn(source="1 + 1").to_draft(),
+        ],
+    )
+
+
+@served
+async def test_a_caller_who_may_not_run_bash_is_refused_before_anything_runs(api, service, call):
+    notebook = await with_a_bash_cell(api, service)
+    nix_cell, bash_cell, _ = notebook.cells
+    path = "/notebooks/{notebook_id}/cells/{cell_id}/run"
+    with pytest.raises(RunnerDisabledError, match="signed-in accounts"):
+        await call(
+            "POST", path, notebook_id=notebook.id, cell_id=bash_cell.id, bash=False, body=None
+        )
+    with pytest.raises(RunnerDisabledError):
+        await call(
+            "POST",
+            path + "/stream",
+            notebook_id=notebook.id,
+            cell_id=bash_cell.id,
+            bash=False,
+            body=None,
+        )
+    ran = await call(
+        "POST", path, notebook_id=notebook.id, cell_id=nix_cell.id, bash=False, body=None
+    )
+    assert ran["execution"]["stdout"] == "2\n"  # their Nix cells are as before
+    after = await service.get("demo", notebook.id)
+    assert not after.cells[1].outputs and after.cells[1].execution_count is None
+
+
+@served
+async def test_running_a_whole_notebook_skips_bash_cells_for_such_a_caller_without_failing(
+    api, service, call
+):
+    notebook = await with_a_bash_cell(api, service)
+    response = await call(
+        "POST",
+        "/notebooks/{notebook_id}/run/stream",
+        notebook_id=notebook.id,
+        bash=False,
+        body=None,
+    )
+    frames = await read_frames(response)
+    names = event_names(frames)
+    assert names.count("finished") == 2 and names.count("skipped") == 1
+    assert "bash cells are for signed-in accounts" in "".join(frames)
+    done = frames[-1]
+    assert done.endswith('data: {"ran":2,"failed":0,"skipped":1,"stopped":false}\n\n')
+
+
+@served
+async def test_everyone_else_runs_bash_as_before(api, service, call):
+    notebook = await with_a_bash_cell(api, service)
+    _, bash_cell, _ = notebook.cells
+    path = "/notebooks/{notebook_id}/cells/{cell_id}/run"
+    ran = await call("POST", path, notebook_id=notebook.id, cell_id=bash_cell.id, body=None)
+    assert ran["execution"] is not None  # the simulated runner answers; nothing refused it
+
+
+@served
+async def test_the_one_off_run_routes_refuse_bash_for_such_a_caller_with_a_403(api, service, call):
+    runner = service._runner
+    for route in (api.runner_routes.run_cell, api.runner_routes.stream_run):
+        with pytest.raises(api.runner_routes.HTTPException) as refused:
+            await route(api.schemas.RunIn(code="echo hi", kind=CellKind.BASH), runner, False)
+        assert refused.value.status_code == 403
+    nix = await api.runner_routes.run_cell(api.schemas.RunIn(code="1 + 1"), runner, False)
+    assert nix["stdout"] == "2\n"
