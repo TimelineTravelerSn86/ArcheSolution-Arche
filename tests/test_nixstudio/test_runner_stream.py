@@ -44,7 +44,12 @@ def aio(test):
 
 
 def config(**settings):
-    values = {"runner_mode": "auto", "runner_bash_enabled": True, **settings}
+    values = {
+        "runner_mode": "auto",
+        "runner_bash_enabled": True,
+        "runner_sandbox": "none",
+        **settings,
+    }
     return RunnerConfig(SimpleNamespace(**values))
 
 
@@ -434,6 +439,7 @@ async def test_cancelling_the_reader_kills_the_real_process_even_through_the_poo
         "ARCHE_LOG_CONSOLE": "false",
         "ARCHE_RUNNER_MODE": "subprocess",
         "ARCHE_RUNNER_BASH_ENABLED": "true",
+        "ARCHE_RUNNER_SANDBOX": "none",
     }
     engine = standard(settings=SettingsApi(sources=[EnvSource(environ=environ)])).use(RunnerApi())
     async with engine:
@@ -474,6 +480,7 @@ async def test_streams_through_the_pool_report_live_too():
         "ARCHE_LOG_CONSOLE": "false",
         "ARCHE_RUNNER_MODE": "subprocess",
         "ARCHE_RUNNER_BASH_ENABLED": "true",
+        "ARCHE_RUNNER_SANDBOX": "none",
     }
     engine = standard(settings=SettingsApi(sources=[EnvSource(environ=environ)])).use(RunnerApi())
     async with engine:
@@ -496,6 +503,7 @@ async def test_output_is_live_when_the_pool_runs_adapters_on_its_own_loop_thread
         "ARCHE_LOG_CONSOLE": "false",
         "ARCHE_RUNNER_MODE": "subprocess",
         "ARCHE_RUNNER_BASH_ENABLED": "true",
+        "ARCHE_RUNNER_SANDBOX": "none",
         "ARCHE_POOL_LOOP": "own",
     }
     engine = standard(settings=SettingsApi(sources=[EnvSource(environ=environ)])).use(RunnerApi())
