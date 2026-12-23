@@ -75,6 +75,7 @@ def test_the_extension_declares_what_it_provides_and_what_it_uses():
         "RunnerSettings",
         "LoggerProtocol",
         "PoolProtocol",
+        "TelemetryProtocol",
     }
     assert RunnerApi.sections == ((RunnerConfig, RunnerSettings),)
 
@@ -84,7 +85,7 @@ def test_it_joins_the_standard_stack_after_everything_it_uses_and_reserves_its_s
     plan = engine.wire()
     assert plan.order == ("arche.settings", "arche.logging", "arche.pool", "nixstudio.runner")
     keys = {s.key for s in settings_api.settings.specs() if s.key.startswith("runner_")}
-    assert len(keys) == 14 and "runner_mode" in keys and "runner_bash_enabled" in keys
+    assert len(keys) == 17 and "runner_mode" in keys and "runner_bash_enabled" in keys
     assert isinstance(engine.get(RunnerSettings), RunnerSettings)  # a live accessor from settings
     assert engine.get(RunnerProtocol).status().mode == "auto"
 
@@ -165,7 +166,7 @@ def test_bash_runs_for_real_only_when_the_switch_is_on():
     assert (
         off.runner == "simulated" and not off.ok
     )  # auto mode: bash is simulated, and it does not know this
-    on = run(main({"ARCHE_RUNNER_BASH_ENABLED": "true"}))
+    on = run(main({"ARCHE_RUNNER_BASH_ENABLED": "true", "ARCHE_RUNNER_SANDBOX": "none"}))
     assert (on.runner, on.stdout.strip()) == ("subprocess", "42")
 
 
