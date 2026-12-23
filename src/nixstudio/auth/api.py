@@ -10,6 +10,7 @@ from typing import cast
 from arche.core import Connector, Health, ModuleSpec, SettingsSwitch
 from arche.ext.database import DatabaseProtocol
 from arche.logging.protocols import LoggerProtocol
+from arche.telemetry import TelemetryProtocol
 from nixstudio.auth._meta import NAME, VERSION
 from nixstudio.auth.adapters.httpx_client import HttpxOAuthHttp
 from nixstudio.auth.erasers import NotebooksEraser, TerminalEraser
@@ -46,7 +47,13 @@ class AuthApi(Connector):
         version=VERSION,
         provides=(AuthProtocol,),
         requires=(DatabaseProtocol,),
-        optional=(AuthSettings, LoggerProtocol, NotebooksProtocol, TerminalProtocol),
+        optional=(
+            AuthSettings,
+            LoggerProtocol,
+            NotebooksProtocol,
+            TerminalProtocol,
+            TelemetryProtocol,
+        ),
         deferred=(NotebooksProtocol, TerminalProtocol),  # used when an account is erased
     )
     sections = ((AuthConfig, AuthSettings),)
@@ -72,6 +79,7 @@ class AuthApi(Connector):
         self._logger: LoggerProtocol | None = None
         self._notebooks: NotebooksProtocol | None = None
         self._terminal: TerminalProtocol | None = None
+        self._telemetry: TelemetryProtocol | None = None
         self._service: AuthService | None = None
 
     @property
@@ -91,6 +99,8 @@ class AuthApi(Connector):
                 service.add_eraser(NotebooksEraser(self._notebooks))
             if self._terminal is not None:
                 service.add_eraser(TerminalEraser(self._terminal))
+            if self._telemetry is not None:
+                service.use_telemetry(self._telemetry)
             self._service = service
         return self._service
 
@@ -115,6 +125,11 @@ class AuthApi(Connector):
             self._notebooks = cast(NotebooksProtocol, notebooks)
             if self._service is not None:
                 self._service.add_eraser(NotebooksEraser(self._notebooks))
+        telemetry = dependencies.get(TelemetryProtocol)
+        if telemetry is not None:
+            self._telemetry = cast(TelemetryProtocol, telemetry)
+            if self._service is not None:
+                self._service.use_telemetry(self._telemetry)
         terminal = dependencies.get(TerminalProtocol)
         if terminal is not None:
             self._terminal = cast(TerminalProtocol, terminal)
