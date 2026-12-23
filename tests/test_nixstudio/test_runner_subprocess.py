@@ -54,7 +54,12 @@ def make_shim(tmp_path):
 
 
 def runner_for(tmp_path, *, environ=None, **settings):
-    values = {"runner_nix_instantiate": make_shim(tmp_path), "runner_nix_args": "", **settings}
+    values = {
+        "runner_nix_instantiate": make_shim(tmp_path),
+        "runner_nix_args": "",
+        "runner_sandbox": "none",  # these tests are about the process, not its confinement
+        **settings,
+    }
     config = RunnerConfig(SimpleNamespace(**values))
     kwargs = {} if environ is None else {"environ": lambda: environ}
     return SubprocessRunner(config, **kwargs)
@@ -278,7 +283,9 @@ def test_a_missing_program_is_reported_clearly_not_as_a_crash(tmp_path):
 
 def test_availability_is_per_kind_and_follows_the_settings(tmp_path):
     settings = SimpleNamespace(
-        runner_nix_instantiate=make_shim(tmp_path), runner_bash_binary="nope-bash"
+        runner_nix_instantiate=make_shim(tmp_path),
+        runner_bash_binary="nope-bash",
+        runner_sandbox="none",
     )
     runner = SubprocessRunner(RunnerConfig(settings))
     assert runner.available(CellKind.NIX) and not runner.available(CellKind.BASH)
