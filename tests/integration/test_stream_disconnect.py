@@ -7,6 +7,7 @@ Skipped when fastapi, uvicorn, httpx or bash are missing.
 
 import json
 import os
+import pathlib
 import shutil
 import socket
 import threading
@@ -34,14 +35,15 @@ class ThreadedServer(uvicorn.Server):
         pass
 
 
-@pytest.fixture
-def server():
+def serving(sandbox):
+    """A real server on a free port, with bash cells on and confined as ``sandbox`` says."""
     environ = {
         "ARCHE_LOG_CONSOLE": "false",
         "ARCHE_DB_PATH": ":memory:",
         "ARCHE_AUTH_MODE": "open",  # these tests are about the API, not sign-in
         "ARCHE_RUNNER_MODE": "subprocess",
         "ARCHE_RUNNER_BASH_ENABLED": "true",
+        "ARCHE_RUNNER_SANDBOX": sandbox,
     }
     app = create_app(build_engine(SettingsApi(sources=[EnvSource(environ=environ)])))
     with socket.socket() as probe:
@@ -57,6 +59,18 @@ def server():
     yield f"http://127.0.0.1:{port}"
     instance.should_exit = True
     thread.join(15)
+
+
+@pytest.fixture
+def server():
+    # `$$` and kill(pid, 0) below are about processes on this machine, which is what an
+    # unconfined cell is; the confined case has a test of its own further down
+    yield from serving("none")
+
+
+@pytest.fixture
+def sandboxed_server():
+    yield from serving("bubblewrap")
 
 
 def alive(pid):
@@ -112,3 +126,30 @@ def test_a_refusal_is_a_normal_http_error_not_a_stream(server):
         f"{server}/api/run/stream", json={"code": "  ", "kind": "bash"}, timeout=10
     )
     assert response.status_code == 422 and "empty" in response.json()["detail"]
+
+
+def command_lines():
+    found = []
+    for entry in pathlib.Path("/proc").iterdir():
+        if entry.name.isdigit():
+            try:
+                found.append(entry.joinpath("cmdline").read_bytes().replace(b"\0", b" ").decode())
+            except OSError:
+                continue
+    return found
+
+
+def test_a_client_that_disconnects_takes_a_sandboxed_cell_with_it(sandboxed_server):
+    status = httpx.get(f"{sandboxed_server}/api/runner", timeout=10).json()
+    if status["sandbox"] != "bubblewrap":
+        pytest.skip(f"no working sandbox here ({status['sandbox']})")
+    marker = "sleep 61.37"
+    body = {"code": f"echo started; {marker}", "kind": "bash"}
+    with httpx.stream("POST", f"{sandboxed_server}/api/run/stream", json=body, timeout=20) as reply:
+        for line in reply.iter_lines():
+            if line.startswith("data: ") and '"stream"' in line:
+                break
+        assert any(marker in cmd for cmd in command_lines())  # it is running, in its sandbox
+    assert wait_until(lambda: not any(marker in cmd for cmd in command_lines())), (
+        "the sandbox outlived its client"
+    )
