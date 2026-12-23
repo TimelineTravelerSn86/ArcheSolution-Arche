@@ -1,0 +1,12 @@
+# Used by compose.scale.yaml: one front door for several Nix Studio processes.
+#
+# `lb_policy cookie` keeps a browser on the process it started on. Terminal sessions and closure
+# analyses live in the memory of the process that made them, so a request that went to another
+# one would find nothing. Everything else is shared through the database and needs no stickiness.
+:80 {
+	reverse_proxy app1:8000 app2:8000 {
+		lb_policy cookie nixstudio_node
+		health_uri /health/live
+		health_interval 10s
+	}
+}
