@@ -20,7 +20,9 @@ from fastapi import APIRouter, Query, Request, Response
 
 from arche.hosts.fastapi import Provide
 from nixstudio.api.deps import CurrentUser, same_origin, user_agent
+from nixstudio.api.limits import Limits, charge
 from nixstudio.api.schemas import (
+    DemoIn,
     ErasedOut,
     LoginSessionOut,
     MeOut,
@@ -129,14 +131,29 @@ async def finish_login(
     status_code=201,
     summary="Start a throw-away demo account",
     responses={
-        403: {"description": "Demo accounts are switched off."},
+        403: {"description": "Demo accounts are switched off, or the password is wrong."},
+        429: {"description": "Too many started from this address, or from everywhere."},
         503: {"description": "Too many demo accounts exist right now."},
     },
 )
-async def start_demo(request: Request, response: Response, auth: Auth) -> dict[str, Any]:
+async def start_demo(
+    request: Request,
+    response: Response,
+    auth: Auth,
+    limits: Limits,
+    body: DemoIn | None = None,
+) -> dict[str, Any]:
     """An account of your own that ends, with everything in it, after a day (the server's
-    ``auth_demo_ttl``). The session cookie is set on the answer."""
-    result = await auth.demo_login(agent=user_agent(request))
+    ``auth_demo_ttl``). The session cookie is set on the answer. Starting one is rationed: a few
+    per client address, and a limit for everyone together. Where the server asks for a password
+    (`demo.needs_password` in `/auth/providers`), send it as `{"password": "..."}`."""
+    peer = request.client.host if request.client else None
+    address = auth.client_address(peer, request.headers.get("x-forwarded-for"))
+    charge(limits, "demo", address)  # before the password, so guesses are rationed too
+    charge(limits, "demo.any", "*")
+    result = await auth.demo_login(
+        agent=user_agent(request), password=body.password if body else None
+    )
     _sign_in(response, auth, result)
     response.headers.update(_NO_STORE)
     return result.to_dict()
