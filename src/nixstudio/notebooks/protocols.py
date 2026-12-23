@@ -303,11 +303,25 @@ class NotebooksProtocol(Protocol):
     ) -> Change: ...
 
     async def run_cell(
-        self, owner: str, notebook_id: str, cell_id: str, *, timeout: float | None = None
-    ) -> CellRun: ...
+        self,
+        owner: str,
+        notebook_id: str,
+        cell_id: str,
+        *,
+        timeout: float | None = None,
+        bash: bool = True,
+    ) -> CellRun:
+        """``bash=False`` refuses bash cells (``RunnerDisabledError``): the caller may not."""
+        ...
 
     def stream_cell(
-        self, owner: str, notebook_id: str, cell_id: str, *, timeout: float | None = None
+        self,
+        owner: str,
+        notebook_id: str,
+        cell_id: str,
+        *,
+        timeout: float | None = None,
+        bash: bool = True,
     ) -> AsyncIterator[NotebookEvent]:
         """``run_cell``, reported as it happens (``CellStarted``, ``CellOutput``..., then
         ``CellFinished``). Refusals are raised before the first event. Closing the iterator
@@ -322,6 +336,7 @@ class NotebooksProtocol(Protocol):
         cells: Sequence[str] | None = None,
         stop_on_error: bool = True,
         timeout: float | None = None,
+        bash: bool = True,
     ) -> AsyncIterator[NotebookEvent]:
         """Run the notebook's code cells in order (or just ``cells``, still in notebook order),
         reporting each as ``stream_cell`` does, then a final ``RunDone``."""
