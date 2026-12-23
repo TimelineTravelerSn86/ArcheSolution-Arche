@@ -18,6 +18,7 @@ from typing import Any
 from arche.core import DeferredLogger, LogTarget
 from arche.pool.errors import PoolClosedError, PoolFullError, TaskTimeoutError
 from arche.pool.protocols import PoolProtocol
+from arche.telemetry import NullSpan, Sample, Span, TelemetryProtocol
 from nixstudio.runner import confine
 from nixstudio.runner.errors import (
     RunnerBusyError,
@@ -55,11 +56,47 @@ class RunnerService:
         self._log = DeferredLogger()
         if logger is not None:
             self._log.attach(logger)
+        self._telemetry: TelemetryProtocol | None = None
+        self._cells: Any = None
+        self._cell_seconds: Any = None
         self._semaphore: asyncio.Semaphore | None = None
         self._active = 0
         self._waiting = 0
 
     # -- wiring (modules may be connected after the service exists) -------------------
+    def use_telemetry(self, telemetry: TelemetryProtocol) -> None:
+        """Count cells, time them, and trace each run (all of it optional)."""
+        if telemetry is self._telemetry:
+            return
+        self._telemetry = telemetry
+        self._cells = telemetry.counter(
+            "nixstudio_cells_total",
+            "Cells run, by kind, runner and outcome (ok, error, timeout, capped, busy, rejected).",
+            ("kind", "runner", "outcome"),
+        )
+        self._cell_seconds = telemetry.histogram(
+            "nixstudio_cell_duration_seconds",
+            "How long a cell took to run, by kind and runner.",
+            ("kind", "runner"),
+            (0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0),
+        )
+        telemetry.collect(self._samples)
+
+    def _samples(self) -> list[Sample]:
+        return [
+            Sample("nixstudio_runner_active", self._active, help="Cells running now."),
+            Sample("nixstudio_runner_waiting", self._waiting, help="Cells waiting for a slot."),
+        ]
+
+    def _count(self, kind: object, runner: str, outcome: str) -> None:
+        if self._cells is not None:
+            self._cells.inc(kind=str(kind), runner=runner, outcome=outcome)
+
+    def _trace(self, name: str, **attributes: Any) -> Span | NullSpan:
+        return (
+            self._telemetry.span(name, **attributes) if self._telemetry is not None else NullSpan()
+        )
+
     def attach_logger(self, logger: LogTarget) -> None:
         self._log.attach(logger)
 
@@ -132,11 +169,18 @@ class RunnerService:
             mode=status.mode,
             nix_available=status.nix_available,
             bash_enabled=status.bash_enabled,
+            sandbox=status.sandbox,
             memory_limit_mb=config.memory_limit_mb,
             cpu_factor=config.cpu_factor,
             file_limit_mb=config.file_limit_mb,
             caps_enforced=confine.SUPPORTED,
         )
+        if config.bash_enabled and status.sandbox == "unavailable":
+            real = self._adapters.get(SUBPROCESS)
+            why = getattr(real, "why_not", lambda kind: None)(CellKind.BASH)
+            self._log.warning("bash cells are enabled but cannot run", reason=why)
+        elif config.bash_enabled and status.sandbox == "off":
+            self._log.warning("bash cells are enabled and NOT confined (runner_sandbox = none)")
         wanted = config.memory_limit_mb or config.cpu_factor or config.file_limit_mb
         if wanted and not confine.SUPPORTED and status.mode != "simulated":
             self._log.warning(
@@ -147,10 +191,12 @@ class RunnerService:
     def status(self) -> RunnerStatus:
         real = self._adapters.get(SUBPROCESS)
         config = self._config
+        sandbox = getattr(real, "sandbox_status", None)
         return RunnerStatus(
             mode=config.mode,
             nix_available=bool(real and real.available(CellKind.NIX)),
             bash_enabled=config.bash_enabled,
+            sandbox=sandbox() if sandbox is not None else "n/a",
             active=self._active,
             waiting=self._waiting,
             concurrency=config.concurrency,
@@ -159,6 +205,13 @@ class RunnerService:
 
     # -- rules ----------------------------------------------------------------------
     def _validate(self, request: RunRequest) -> None:
+        try:
+            self._check(request)
+        except RunRejectedError:
+            self._count(request.kind, "-", "rejected")
+            raise
+
+    def _check(self, request: RunRequest) -> None:
         if not request.code.strip():
             raise RunRejectedError("the cell is empty")
         size, limit = len(request.code.encode("utf-8")), self._config.max_code_bytes
@@ -195,8 +248,9 @@ class RunnerService:
                     "bash cells are disabled; set runner_bash_enabled to run them for real"
                 )
             if real is None or not real_ok:
+                why = getattr(real, "why_not", lambda kind: None)(request.kind)
                 raise RunnerUnavailableError(
-                    f"cannot run {request.kind} cells: the program is not installed"
+                    f"cannot run {request.kind} cells: " + (why or "the program is not installed")
                 )
             return real
         # auto: real when it can and may, otherwise the simulation
@@ -212,6 +266,7 @@ class RunnerService:
         if self._semaphore.locked():
             if self._waiting >= config.queue_size:
                 self._log.warning("runner busy", active=self._active, waiting=self._waiting)
+                self._count("-", "-", "busy")
                 raise RunnerBusyError("too many cells are running; try again in a moment")
             self._waiting += 1
             try:
@@ -228,6 +283,25 @@ class RunnerService:
         self._semaphore.release()
 
     async def _execute(
+        self, adapter: Runner, request: RunRequest, limits: Limits, emit: Emit | None = None
+    ) -> Execution:
+        with self._trace(
+            "runner.run", **{"cell.kind": str(request.kind), "cell.runner": adapter.name}
+        ) as span:
+            execution = await self._execute_in(adapter, request, limits, emit)
+            span.set(
+                **{
+                    "cell.exit_code": execution.exit_code,
+                    "cell.timed_out": execution.timed_out,
+                    "cell.duration_ms": round(execution.duration_ms, 2),
+                    "cell.code_bytes": len(request.code.encode("utf-8")),
+                }
+            )
+            if not execution.ok:
+                span.fail("timed out" if execution.timed_out else f"exit {execution.exit_code}")
+            return execution
+
+    async def _execute_in(
         self, adapter: Runner, request: RunRequest, limits: Limits, emit: Emit | None = None
     ) -> Execution:
         if emit is not None and isinstance(adapter, StreamingRunner):
@@ -284,9 +358,30 @@ class RunnerService:
             "code_bytes": len(request.code.encode("utf-8")),
             "truncated": execution.truncated,
         }
+        capped = None if execution.timed_out else self._cap_signal(request, execution)
+        outcome = (
+            "timeout"
+            if execution.timed_out
+            else "capped"
+            if capped is not None
+            else "ok"
+            if execution.ok
+            else "error"
+        )
+        self._count(request.kind, execution.runner, outcome)
+        if self._cell_seconds is not None:
+            self._cell_seconds.observe(
+                execution.duration_ms / 1000, kind=str(request.kind), runner=execution.runner
+            )
         if execution.timed_out:
             self._log.warning("cell timed out", **fields)
-        elif execution.signal in confine.CAP_SIGNALS:
-            self._log.warning("cell stopped by a resource cap", signal=execution.signal, **fields)
+        elif capped is not None:
+            self._log.warning("cell stopped by a resource cap", signal=capped, **fields)
         else:
             self._log.debug("cell finished", **fields)
+
+    def _cap_signal(self, request: RunRequest, execution: Execution) -> int | None:
+        real = self._adapters.get(SUBPROCESS)
+        status = getattr(real, "sandbox_status", None)
+        confined = request.kind is CellKind.BASH and status is not None and status() == "bubblewrap"
+        return confine.cap_signal(execution.exit_code, sandboxed=confined)
