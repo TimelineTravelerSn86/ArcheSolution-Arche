@@ -45,7 +45,7 @@ def runner_for(tmp_path):
     shim = tmp_path / "nix-instantiate"
     shim.write_text(SHIM.format(python=sys.executable))
     shim.chmod(shim.stat().st_mode | stat.S_IEXEC)
-    values = {"runner_nix_instantiate": str(shim), "runner_nix_args": ""}
+    values = {"runner_nix_instantiate": str(shim), "runner_nix_args": "", "runner_sandbox": "none"}
     return SubprocessRunner(RunnerConfig(SimpleNamespace(**values)))
 
 
