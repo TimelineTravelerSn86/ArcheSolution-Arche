@@ -53,6 +53,13 @@ def test_the_nix_studio_rules_are_defined_and_sound():
     pytest.importorskip("fastapi")
     from nixstudio.api.limits import RULES
 
-    assert {rule.name for rule in RULES} == {"run", "terminal"}
+    assert {rule.name for rule in RULES} == {
+        "run",
+        "terminal",
+        "run.demo",
+        "terminal.demo",
+        "demo",
+        "demo.any",
+    }
     service = LimitsApi(rules=RULES).service
     assert all(service.acquire(rule.name, "someone").allowed for rule in RULES)
