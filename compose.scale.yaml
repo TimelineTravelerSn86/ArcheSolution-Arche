@@ -1,0 +1,49 @@
+# Two Nix Studio processes behind one front door, sharing one database and one set of allowances:
+#   docker compose -f compose.scale.yaml up --build
+# See docs/deploy.md ("More than one process") for what is shared and what is not.
+x-nixstudio: &nixstudio
+  build: .
+  volumes:
+    - nixstudio-data:/data # both processes open the same SQLite file (it must be a local volume)
+  environment: &environment
+    ARCHE_LIMITS_STORE: database # fair-use allowances are shared, not one per process
+    # the front door is the only thing that talks to them: believe its X-Forwarded-For
+    ARCHE_AUTH_TRUSTED_PROXIES: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    ARCHE_AUTH_PUBLIC_URL: http://localhost:8080
+    ARCHE_AUTH_FRONTEND_URL: http://localhost:5173
+    ARCHE_AUTH_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    ARCHE_AUTH_GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    ARCHE_AUTH_GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+    ARCHE_AUTH_GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    ARCHE_TELEMETRY_METRICS_TOKEN: ${METRICS_TOKEN:-}
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  app1:
+    <<: *nixstudio
+    environment:
+      <<: *environment
+      ARCHE_TELEMETRY_SERVICE_NAME: nixstudio-1
+  app2:
+    <<: *nixstudio
+    environment:
+      <<: *environment
+      ARCHE_TELEMETRY_SERVICE_NAME: nixstudio-2
+  front:
+    image: caddy:2
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - app1
+      - app2
+    restart: unless-stopped
+
+volumes:
+  nixstudio-data:
