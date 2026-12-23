@@ -213,7 +213,7 @@ def test_the_defaults_are_the_cautious_ones():
 def test_the_keys_and_the_protocol_cannot_drift_apart():
     assert {ref.key for ref in AuthConfig.specs()} == set(protocol_members(AuthSettings))
     assert all(ref.doc and ref.key.startswith("auth_") for ref in AuthConfig.specs())
-    assert len(AuthConfig.specs()) == 25
+    assert len(AuthConfig.specs()) == 27
 
 
 def test_trusted_origins_are_the_front_end_the_api_and_the_extras_with_their_loopback_twins():
