@@ -17,11 +17,13 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable
+from typing import Any
 
 from arche.core import DeferredLogger, LogTarget
 from arche.limits.errors import RateLimitedError, RuleConflictError, UnknownRuleError
 from arche.limits.models import Decision, LimitsStatus, Rule, parse_overrides
 from arche.limits.properties import LimitsConfig
+from arche.telemetry import TelemetryProtocol
 
 _EPSILON = 1e-9  # floating point must not turn "exactly enough" into "refused"
 _RECENT = 300.0  # seconds a lossy eviction keeps the module "degraded"
@@ -47,6 +49,10 @@ class LimitsService:
         self._clock = clock
         self._lock = threading.Lock()
         self._log = DeferredLogger()
+        self._decisions: Any = None
+        self._shared: Any = None  # a DatabaseBuckets when allowances are kept in the database
+        self._shared_errors = 0
+        self._shared_failed_at: float | None = None
         self._rules: dict[str, Rule] = {}
         self._buckets: OrderedDict[tuple[str, str], _Bucket] = OrderedDict()
         self._parsed: tuple[str, dict[str, tuple[float, float]]] = ("", {})
@@ -54,6 +60,39 @@ class LimitsService:
         self._last_lossy: float | None = None
         for rule in rules:
             self.define(rule.name, capacity=rule.capacity, per_second=rule.per_second)
+
+    def use_telemetry(self, telemetry: TelemetryProtocol) -> None:
+        """Count every decision by rule and outcome (the rule names are the operator's own, so
+        the labels are a small fixed set)."""
+        self._decisions = telemetry.counter(
+            "arche_limits_decisions_total",
+            "Fair-use decisions, by rule and outcome (allowed or refused).",
+            ("rule", "outcome"),
+        )
+
+    def use_shared_store(self, store: Any) -> None:
+        """Keep allowances in ``store`` (when ``limits_store`` says "database") so that every
+        process draws on the same ones. If it fails, this process falls back to its own."""
+        self._shared = store
+
+    def _uses_shared(self) -> bool:
+        return self._shared is not None and self._config.store == "database"
+
+    @property
+    def max_keys(self) -> int:
+        return int(self._config.max_keys)
+
+    @property
+    def shared_problem(self) -> str | None:
+        """Why shared allowances are not working right now, if they were asked for."""
+        if self._config.store != "database":
+            return None
+        if self._shared is None:
+            return "limits_store is database but there is no database to keep them in"
+        recent = self._shared_failed_at is not None and time.time() - self._shared_failed_at < 300
+        if recent:
+            return "the shared allowance store is failing; each process is limiting alone"
+        return None
 
     def attach_logger(self, logger: LogTarget) -> None:
         self._log.attach(logger)
@@ -98,6 +137,10 @@ class LimitsService:
             if not self._config.enabled:
                 self._allowed += 1
                 return Decision(True, effective.capacity, effective.capacity, 0.0, 0.0)
+            if self._uses_shared():
+                shared = self._take_shared(rule, key, effective, cost)
+                if shared is not None:
+                    return shared
             now = self._clock()
             slot = (rule, key)
             bucket = self._buckets.get(slot)
@@ -119,8 +162,38 @@ class LimitsService:
             reset = (effective.capacity - bucket.tokens) / effective.per_second
             return Decision(admitted, effective.capacity, bucket.tokens, retry, reset)
 
+    def _take_shared(self, rule: str, key: str, effective: Rule, cost: float) -> Decision | None:
+        """One decision from the shared store, or None if it could not be had (the caller then
+        decides from this process's own allowance: limiting alone beats not limiting)."""
+        try:
+            taken = self._shared.take(
+                rule,
+                key,
+                capacity=effective.capacity,
+                per_second=effective.per_second,
+                cost=cost,
+            )
+        except Exception as exc:
+            self._shared_errors += 1
+            first = self._shared_failed_at is None
+            self._shared_failed_at = time.time()
+            if first or self._shared_errors % 100 == 0:
+                self._log.warning(
+                    "shared allowances failed; limiting in this process", error=str(exc)
+                )
+            return None
+        if taken.admitted:
+            self._allowed += 1
+        else:
+            self._denied += 1
+        retry = 0.0 if taken.admitted else (cost - taken.tokens) / effective.per_second
+        reset = (effective.capacity - taken.tokens) / effective.per_second
+        return Decision(taken.admitted, effective.capacity, taken.tokens, retry, reset)
+
     def enforce(self, rule: str, key: str, cost: float = 1.0) -> Decision:
         decision = self.acquire(rule, key, cost)
+        if self._decisions is not None:
+            self._decisions.inc(rule=rule, outcome="allowed" if decision.allowed else "refused")
         if not decision.allowed:
             self._log.debug("rate limited", rule=rule, retry_after=round(decision.retry_after, 3))
             raise RateLimitedError(rule, decision)
