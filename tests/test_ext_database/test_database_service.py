@@ -411,3 +411,50 @@ def test_the_defaults_are_conservative_and_documented():
         True,
     )
     assert all(spec.doc for spec in DatabaseConfig.specs())
+
+
+# -- several server processes starting together --------------------------------------------------------
+def test_processes_that_start_together_apply_each_migration_exactly_once(tmp_path):
+    path = str(tmp_path / "shared.sqlite3")
+    migrations = [CREATE, Migration(2, "more", "CREATE TABLE u (b INTEGER);")]
+    workers = 6
+    barrier = threading.Barrier(workers)
+    errors = []
+
+    def start():
+        service = make(path)
+        try:
+            barrier.wait()  # every one of them finds both migrations pending at the same moment
+            service.register_migrations("app", migrations)  # which applies them when it is open
+        except Exception as exc:  # before the fix: "table t already exists"
+            errors.append(exc)
+
+    threads = [threading.Thread(target=start) for _ in range(workers)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert errors == []
+    check = make(path)
+    assert check.schema_version("app") == 2 and [m.version for m in check.applied_migrations()] == [
+        1,
+        2,
+    ]
+
+
+def test_a_migration_another_process_applied_with_other_contents_is_still_refused(tmp_path):
+    path = str(tmp_path / "shared.sqlite3")
+    first, second = make(path), make(path)
+    first.register_migrations("app", [Migration(1, "create", "CREATE TABLE t (a INTEGER);")])
+    with pytest.raises(MigrationError, match="edited after it was applied"):
+        second.register_migrations("app", [Migration(1, "create", "CREATE TABLE t (b TEXT);")])
+
+
+def test_a_migration_that_another_process_applied_in_the_meantime_is_skipped_not_repeated(tmp_path):
+    """The race, made certain: ``second`` decided the migration was pending *before* ``first``
+    applied it, and only now gets to apply it."""
+    path = str(tmp_path / "shared.sqlite3")
+    first, second = make(path), make(path)
+    first.register_migrations("app", [CREATE])
+    assert second._apply("app", CREATE) is None  # before the fix: "table t already exists"
+    assert [m.version for m in second.applied_migrations()] == [1]
