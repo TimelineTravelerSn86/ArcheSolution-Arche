@@ -42,7 +42,7 @@ def test_request_defaults_and_status_dict():
         False,
         None,
     )
-    assert RunnerStatus("auto", False, False, 1, 2, 4, 16).to_dict()["waiting"] == 2
+    assert RunnerStatus("auto", False, False, "n/a", 1, 2, 4, 16).to_dict()["waiting"] == 2
 
 
 # -- settings ----------------------------------------------------------------------------
@@ -50,6 +50,7 @@ def test_defaults_are_conservative():
     config = RunnerConfig(None)
     assert (config.mode, config.timeout, config.max_timeout) == ("auto", 10.0, 60.0)
     assert config.bash_enabled is False  # arbitrary shell is opt-in
+    assert config.sandbox == "bubblewrap" and config.sandbox_network is False  # and confined
     assert config.nix_args == "--option restrict-eval true"
     assert (config.concurrency, config.queue_size) == (4, 16)
 
