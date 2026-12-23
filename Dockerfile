@@ -18,7 +18,11 @@ RUN uv sync --locked --no-dev --no-editable
 
 # ---- run: only the environment, the settings file and a user that owns nothing else ----------
 FROM python:3.14-slim
-RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin arche \
+# bubblewrap confines bash cells (only used when they are switched on; see docs/deploy.md)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bubblewrap \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin arche \
     && mkdir /data && chown arche /data
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
