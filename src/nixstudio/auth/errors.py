@@ -49,6 +49,10 @@ class AuthSessionNotFoundError(AuthError):
     """The account has no signed-in session with that id."""
 
 
+class DemoPasswordError(AuthError):
+    """This server asks for a password to start a demo account, and it was missing or wrong."""
+
+
 class InsufficientScopeError(AuthError):
     """The API token is valid but was not given the scope this request needs."""
 
