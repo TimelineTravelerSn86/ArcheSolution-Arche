@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "generation": "fxrslv4la71alj26mg4n6biz9hwv07sb-arche",
+  "generation": "s70i3rjqwfp9gablkpni5hd681zzvdkj-arche",
   "extensions": {
     "arche.ext.database": {
       "module": "arche.ext.database",
@@ -14,11 +14,13 @@
     },
     "arche.limits": {
       "module": "arche.limits",
-      "version": "0.1.0",
+      "version": "0.3.0",
       "provides": ["arche.limits.protocols:LimitsProtocol"],
       "optional": [
+        "arche.ext.database.protocols:DatabaseProtocol",
         "arche.limits.protocols:LimitsSettings",
-        "arche.logging.protocols:LoggerProtocol"
+        "arche.logging.protocols:LoggerProtocol",
+        "arche.telemetry.protocols:TelemetryProtocol"
       ]
     },
     "arche.logging": {
@@ -42,6 +44,7 @@
         "arche.limits.protocols:LimitsSettings",
         "arche.logging.protocols:LoggingSettings",
         "arche.pool.protocols:PoolSettings",
+        "arche.telemetry.protocols:TelemetrySettings",
         "nixstudio.auth.protocols:AuthSettings",
         "nixstudio.catalog.protocols:CatalogSettings",
         "nixstudio.closure.protocols:ClosureSettings",
@@ -53,13 +56,23 @@
       ],
       "optional": ["arche.logging.protocols:LoggerProtocol"]
     },
+    "arche.telemetry": {
+      "module": "arche.telemetry",
+      "version": "0.1.0",
+      "provides": ["arche.telemetry.protocols:TelemetryProtocol"],
+      "optional": [
+        "arche.logging.protocols:LoggerProtocol",
+        "arche.telemetry.protocols:TelemetrySettings"
+      ]
+    },
     "nixstudio.auth": {
       "module": "nixstudio.auth",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "provides": ["nixstudio.auth.protocols:AuthProtocol"],
       "requires": ["arche.ext.database.protocols:DatabaseProtocol"],
       "optional": [
         "arche.logging.protocols:LoggerProtocol",
+        "arche.telemetry.protocols:TelemetryProtocol",
         "nixstudio.auth.protocols:AuthSettings",
         "nixstudio.notebooks.protocols:NotebooksProtocol",
         "nixstudio.terminal.protocols:TerminalProtocol"
@@ -117,7 +130,7 @@
     },
     "nixstudio.notebooks": {
       "module": "nixstudio.notebooks",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "provides": ["nixstudio.notebooks.protocols:NotebooksProtocol"],
       "requires": ["arche.ext.database.protocols:DatabaseProtocol"],
       "optional": [
@@ -129,11 +142,12 @@
     },
     "nixstudio.runner": {
       "module": "nixstudio.runner",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "provides": ["nixstudio.runner.protocols:RunnerProtocol"],
       "optional": [
         "arche.logging.protocols:LoggerProtocol",
         "arche.pool.protocols:PoolProtocol",
+        "arche.telemetry.protocols:TelemetryProtocol",
         "nixstudio.runner.protocols:RunnerSettings"
       ],
       "deferred": ["arche.pool.protocols:PoolProtocol"]
@@ -222,7 +236,8 @@
     "arche.limits.protocols:LimitsSettings": {
       "limits_enabled": {"kind": "property", "returns": "bool"},
       "limits_max_keys": {"kind": "property", "returns": "int"},
-      "limits_overrides": {"kind": "property", "returns": "str"}
+      "limits_overrides": {"kind": "property", "returns": "str"},
+      "limits_store": {"kind": "property", "returns": "str"}
     },
     "arche.logging.protocols:LoggerProtocol": {
       "bind": {
@@ -487,6 +502,77 @@
         "returns": "V"
       }
     },
+    "arche.telemetry.protocols:TelemetryProtocol": {
+      "add_sink": {
+        "kind": "method",
+        "parameters": [{"name": "sink", "kind": "either", "type": "SpanSink"}],
+        "returns": "None"
+      },
+      "collect": {
+        "kind": "method",
+        "parameters": [{"name": "collector", "kind": "either", "type": "Collector"}],
+        "returns": "None"
+      },
+      "continue_trace": {
+        "kind": "method",
+        "parameters": [{"name": "traceparent", "kind": "either", "type": "str | None"}],
+        "returns": "SpanContext | None"
+      },
+      "counter": {
+        "kind": "method",
+        "parameters": [
+          {"name": "name", "kind": "either", "type": "str"},
+          {"name": "help_text", "kind": "either", "type": "str"},
+          {"name": "labels", "kind": "either", "default": true, "type": "Sequence[str]"}
+        ],
+        "returns": "Counter"
+      },
+      "current": {"kind": "method", "returns": "SpanContext | None"},
+      "exposure": {"kind": "method", "returns": "Exposure"},
+      "gauge": {
+        "kind": "method",
+        "parameters": [
+          {"name": "name", "kind": "either", "type": "str"},
+          {"name": "help_text", "kind": "either", "type": "str"},
+          {"name": "labels", "kind": "either", "default": true, "type": "Sequence[str]"}
+        ],
+        "returns": "Gauge"
+      },
+      "histogram": {
+        "kind": "method",
+        "parameters": [
+          {"name": "name", "kind": "either", "type": "str"},
+          {"name": "help_text", "kind": "either", "type": "str"},
+          {"name": "labels", "kind": "either", "default": true, "type": "Sequence[str]"},
+          {"name": "buckets", "kind": "either", "default": true, "type": "Sequence[float]"}
+        ],
+        "returns": "Histogram"
+      },
+      "scrape": {"kind": "async method", "returns": "str"},
+      "span": {
+        "kind": "method",
+        "parameters": [
+          {"name": "name", "kind": "either", "type": "str"},
+          {"name": "kind", "kind": "keyword", "default": true, "type": "str"},
+          {"name": "parent", "kind": "keyword", "default": true, "type": "SpanContext | None"},
+          {"name": "attributes", "kind": "kwargs", "type": "Any"}
+        ],
+        "returns": "Span | NullSpan"
+      },
+      "status": {"kind": "method", "returns": "TelemetryStatus"}
+    },
+    "arche.telemetry.protocols:TelemetrySettings": {
+      "telemetry_enabled": {"kind": "property", "returns": "bool"},
+      "telemetry_max_series": {"kind": "property", "returns": "int"},
+      "telemetry_metrics_path": {"kind": "property", "returns": "str"},
+      "telemetry_metrics_token": {"kind": "property", "returns": "str"},
+      "telemetry_otlp_credentials": {"kind": "property", "returns": "str"},
+      "telemetry_otlp_endpoint": {"kind": "property", "returns": "str"},
+      "telemetry_otlp_interval": {"kind": "property", "returns": "float"},
+      "telemetry_otlp_queue": {"kind": "property", "returns": "int"},
+      "telemetry_service_name": {"kind": "property", "returns": "str"},
+      "telemetry_trace_sample": {"kind": "property", "returns": "float"}
+    },
     "nixstudio.auth.protocols:AuthProtocol": {
       "authenticate": {
         "kind": "async method",
@@ -522,6 +608,14 @@
       },
       "clear_binding_cookie": {"kind": "method", "returns": "CookieSpec"},
       "clear_session_cookie": {"kind": "method", "returns": "CookieSpec"},
+      "client_address": {
+        "kind": "method",
+        "parameters": [
+          {"name": "peer", "kind": "either", "type": "str | None"},
+          {"name": "forwarded_for", "kind": "either", "type": "str | None"}
+        ],
+        "returns": "str"
+      },
       "complete_login": {
         "kind": "async method",
         "parameters": [
@@ -552,7 +646,10 @@
       },
       "demo_login": {
         "kind": "async method",
-        "parameters": [{"name": "agent", "kind": "keyword", "default": true, "type": "str"}],
+        "parameters": [
+          {"name": "agent", "kind": "keyword", "default": true, "type": "str"},
+          {"name": "password", "kind": "keyword", "default": true, "type": "str | None"}
+        ],
         "returns": "LoginResult"
       },
       "failure_redirect": {
@@ -634,6 +731,7 @@
       "auth_cookie_secure": {"kind": "property", "returns": "str"},
       "auth_demo_enabled": {"kind": "property", "returns": "bool"},
       "auth_demo_max_accounts": {"kind": "property", "returns": "int"},
+      "auth_demo_password": {"kind": "property", "returns": "str"},
       "auth_demo_ttl": {"kind": "property", "returns": "float"},
       "auth_frontend_url": {"kind": "property", "returns": "str"},
       "auth_github_client_id": {"kind": "property", "returns": "str"},
@@ -652,7 +750,8 @@
       "auth_session_touch_interval": {"kind": "property", "returns": "float"},
       "auth_session_ttl": {"kind": "property", "returns": "float"},
       "auth_token_max_ttl": {"kind": "property", "returns": "float"},
-      "auth_token_ttl": {"kind": "property", "returns": "float"}
+      "auth_token_ttl": {"kind": "property", "returns": "float"},
+      "auth_trusted_proxies": {"kind": "property", "returns": "Proxies"}
     },
     "nixstudio.catalog.protocols:CatalogProtocol": {
       "get": {
@@ -945,7 +1044,8 @@
           {"name": "owner", "kind": "either", "type": "str"},
           {"name": "notebook_id", "kind": "either", "type": "str"},
           {"name": "cell_id", "kind": "either", "type": "str"},
-          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"}
+          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"},
+          {"name": "bash", "kind": "keyword", "default": true, "type": "bool"}
         ],
         "returns": "CellRun"
       },
@@ -966,7 +1066,8 @@
           {"name": "owner", "kind": "either", "type": "str"},
           {"name": "notebook_id", "kind": "either", "type": "str"},
           {"name": "cell_id", "kind": "either", "type": "str"},
-          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"}
+          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"},
+          {"name": "bash", "kind": "keyword", "default": true, "type": "bool"}
         ],
         "returns": "AsyncIterator[NotebookEvent]"
       },
@@ -977,7 +1078,8 @@
           {"name": "notebook_id", "kind": "either", "type": "str"},
           {"name": "cells", "kind": "keyword", "default": true, "type": "Sequence[str] | None"},
           {"name": "stop_on_error", "kind": "keyword", "default": true, "type": "bool"},
-          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"}
+          {"name": "timeout", "kind": "keyword", "default": true, "type": "float | None"},
+          {"name": "bash", "kind": "keyword", "default": true, "type": "bool"}
         ],
         "returns": "AsyncIterator[NotebookEvent]"
       },
@@ -1046,6 +1148,7 @@
     "nixstudio.runner.protocols:RunnerSettings": {
       "runner_bash_binary": {"kind": "property", "returns": "str"},
       "runner_bash_enabled": {"kind": "property", "returns": "bool"},
+      "runner_bwrap_binary": {"kind": "property", "returns": "str"},
       "runner_concurrency": {"kind": "property", "returns": "int"},
       "runner_cpu_factor": {"kind": "property", "returns": "float"},
       "runner_file_limit_mb": {"kind": "property", "returns": "int"},
@@ -1057,6 +1160,8 @@
       "runner_nix_args": {"kind": "property", "returns": "str"},
       "runner_nix_instantiate": {"kind": "property", "returns": "str"},
       "runner_queue_size": {"kind": "property", "returns": "int"},
+      "runner_sandbox": {"kind": "property", "returns": "str"},
+      "runner_sandbox_network": {"kind": "property", "returns": "bool"},
       "runner_timeout": {"kind": "property", "returns": "float"}
     },
     "nixstudio.terminal.protocols:TerminalProtocol": {
@@ -1141,6 +1246,11 @@
     },
     {
       "consumer": "arche.limits",
+      "protocol": "arche.ext.database.protocols:DatabaseProtocol",
+      "provider": "arche.ext.database"
+    },
+    {
+      "consumer": "arche.limits",
       "protocol": "arche.limits.protocols:LimitsSettings",
       "provider": "arche.settings"
     },
@@ -1148,6 +1258,11 @@
       "consumer": "arche.limits",
       "protocol": "arche.logging.protocols:LoggerProtocol",
       "provider": "arche.logging"
+    },
+    {
+      "consumer": "arche.limits",
+      "protocol": "arche.telemetry.protocols:TelemetryProtocol",
+      "provider": "arche.telemetry"
     },
     {
       "consumer": "arche.logging",
@@ -1170,6 +1285,16 @@
       "provider": "arche.logging"
     },
     {
+      "consumer": "arche.telemetry",
+      "protocol": "arche.logging.protocols:LoggerProtocol",
+      "provider": "arche.logging"
+    },
+    {
+      "consumer": "arche.telemetry",
+      "protocol": "arche.telemetry.protocols:TelemetrySettings",
+      "provider": "arche.settings"
+    },
+    {
       "consumer": "nixstudio.auth",
       "protocol": "arche.ext.database.protocols:DatabaseProtocol",
       "provider": "arche.ext.database",
@@ -1179,6 +1304,11 @@
       "consumer": "nixstudio.auth",
       "protocol": "arche.logging.protocols:LoggerProtocol",
       "provider": "arche.logging"
+    },
+    {
+      "consumer": "nixstudio.auth",
+      "protocol": "arche.telemetry.protocols:TelemetryProtocol",
+      "provider": "arche.telemetry"
     },
     {
       "consumer": "nixstudio.auth",
@@ -1308,6 +1438,11 @@
     },
     {
       "consumer": "nixstudio.runner",
+      "protocol": "arche.telemetry.protocols:TelemetryProtocol",
+      "provider": "arche.telemetry"
+    },
+    {
+      "consumer": "nixstudio.runner",
       "protocol": "nixstudio.runner.protocols:RunnerSettings",
       "provider": "arche.settings"
     },
@@ -1335,6 +1470,7 @@
     "auth_cookie_secure": {"owner": "nixstudio.auth", "default": "auto"},
     "auth_demo_enabled": {"owner": "nixstudio.auth", "default": true},
     "auth_demo_max_accounts": {"owner": "nixstudio.auth", "default": 200},
+    "auth_demo_password": {"owner": "nixstudio.auth", "default": ""},
     "auth_demo_ttl": {"owner": "nixstudio.auth", "default": 86400.0},
     "auth_frontend_url": {"owner": "nixstudio.auth", "default": "http://localhost:5173"},
     "auth_github_client_id": {"owner": "nixstudio.auth", "default": ""},
@@ -1354,6 +1490,7 @@
     "auth_session_ttl": {"owner": "nixstudio.auth", "default": 604800.0},
     "auth_token_max_ttl": {"owner": "nixstudio.auth", "default": 31536000.0},
     "auth_token_ttl": {"owner": "nixstudio.auth", "default": 7776000.0},
+    "auth_trusted_proxies": {"owner": "nixstudio.auth", "default": "<Proxies>"},
     "catalog_default_page_size": {"owner": "nixstudio.catalog", "default": 20},
     "catalog_max_page_size": {"owner": "nixstudio.catalog", "default": 100},
     "catalog_new_notebook_tag": {"owner": "nixstudio.catalog", "default": "catalog"},
@@ -1385,6 +1522,7 @@
     "limits_enabled": {"owner": "arche.limits", "default": true},
     "limits_max_keys": {"owner": "arche.limits", "default": 10000},
     "limits_overrides": {"owner": "arche.limits", "default": ""},
+    "limits_store": {"owner": "arche.limits", "default": "memory"},
     "log_capture_caller": {"owner": "arche.logging", "default": false},
     "log_color": {"owner": "arche.logging", "default": true},
     "log_console": {"owner": "arche.logging", "default": true},
@@ -1440,6 +1578,7 @@
     "pool_threads": {"owner": "arche.pool", "default": 4},
     "runner_bash_binary": {"owner": "nixstudio.runner", "default": "bash"},
     "runner_bash_enabled": {"owner": "nixstudio.runner", "default": false},
+    "runner_bwrap_binary": {"owner": "nixstudio.runner", "default": "bwrap"},
     "runner_concurrency": {"owner": "nixstudio.runner", "default": 4},
     "runner_cpu_factor": {"owner": "nixstudio.runner", "default": 4.0},
     "runner_file_limit_mb": {"owner": "nixstudio.runner", "default": 64},
@@ -1451,7 +1590,19 @@
     "runner_nix_args": {"owner": "nixstudio.runner", "default": "--option restrict-eval true"},
     "runner_nix_instantiate": {"owner": "nixstudio.runner", "default": "nix-instantiate"},
     "runner_queue_size": {"owner": "nixstudio.runner", "default": 16},
+    "runner_sandbox": {"owner": "nixstudio.runner", "default": "bubblewrap"},
+    "runner_sandbox_network": {"owner": "nixstudio.runner", "default": false},
     "runner_timeout": {"owner": "nixstudio.runner", "default": 10.0},
+    "telemetry_enabled": {"owner": "arche.telemetry", "default": true},
+    "telemetry_max_series": {"owner": "arche.telemetry", "default": 2000},
+    "telemetry_metrics_path": {"owner": "arche.telemetry", "default": "/metrics"},
+    "telemetry_metrics_token": {"owner": "arche.telemetry", "default": ""},
+    "telemetry_otlp_credentials": {"owner": "arche.telemetry", "default": ""},
+    "telemetry_otlp_endpoint": {"owner": "arche.telemetry", "default": ""},
+    "telemetry_otlp_interval": {"owner": "arche.telemetry", "default": 5.0},
+    "telemetry_otlp_queue": {"owner": "arche.telemetry", "default": 2048},
+    "telemetry_service_name": {"owner": "arche.telemetry", "default": "arche"},
+    "telemetry_trace_sample": {"owner": "arche.telemetry", "default": 1.0},
     "terminal_eval_enabled": {"owner": "nixstudio.terminal", "default": true},
     "terminal_history_size": {"owner": "nixstudio.terminal", "default": 200},
     "terminal_hostname": {"owner": "nixstudio.terminal", "default": "nixos"},
