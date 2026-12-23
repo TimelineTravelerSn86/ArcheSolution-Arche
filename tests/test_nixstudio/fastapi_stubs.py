@@ -19,6 +19,7 @@ _NAMES = (
     "arche.hosts.fastapi",
     "nixstudio.app",
     "nixstudio.api.deps",
+    "nixstudio.api.limits",
     "nixstudio.api.schemas",
     "nixstudio.api.handlers",
     "nixstudio.api.notebook_routes",
@@ -108,9 +109,18 @@ def Query(*args, **options):
 
 class Request:
     def __init__(
-        self, body=b"", headers=None, app=None, chunks=None, cookies=None, method="GET", scope=None
+        self,
+        body=b"",
+        headers=None,
+        app=None,
+        chunks=None,
+        cookies=None,
+        method="GET",
+        scope=None,
+        client=None,
     ):
         self.headers = headers or {}
+        self.client = client  # an object with .host, like Starlette's
         self.app = app
         self.cookies = cookies or {}
         self.method = method
@@ -204,6 +214,7 @@ def stubbed():
             runner_routes=importlib.import_module("nixstudio.api.routes"),
             auth_routes=importlib.import_module("nixstudio.api.auth_routes"),
             deps=importlib.import_module("nixstudio.api.deps"),
+            limits=importlib.import_module("nixstudio.api.limits"),
             cors=importlib.import_module("nixstudio.api.cors"),
             closure_routes=importlib.import_module("nixstudio.api.closure_routes"),
             diff_routes=importlib.import_module("nixstudio.api.diff_routes"),
