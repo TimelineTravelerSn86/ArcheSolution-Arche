@@ -45,6 +45,10 @@ class RunnerStatusOut(BaseModel):
     mode: str
     nix_available: bool
     bash_enabled: bool
+    sandbox: str = Field(
+        description="How bash cells are confined: bubblewrap, off (the operator chose none), "
+        "unavailable (bash cells will not run), or n/a."
+    )
     active: int
     waiting: int
     concurrency: int
@@ -531,6 +535,15 @@ class ProviderOut(BaseModel):
 class DemoInfoOut(BaseModel):
     enabled: bool
     ttl: float = Field(description="Seconds a demo account lasts.")
+    needs_password: bool = Field(
+        default=False, description="Starting one needs the password this server was given."
+    )
+
+
+class DemoIn(BaseModel):
+    password: str | None = Field(
+        default=None, max_length=200, description="Only when `demo.needs_password` is true."
+    )
 
 
 class ProvidersOut(BaseModel):
