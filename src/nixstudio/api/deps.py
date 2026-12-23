@@ -25,6 +25,7 @@ from nixstudio.auth import (
     AuthProtocol,
     NotAuthenticatedError,
     Principal,
+    UserKind,
     scope_for_method,
 )
 
@@ -84,8 +85,15 @@ def user_agent(request: Request) -> str:
     return request.headers.get("user-agent", "")
 
 
+async def runs_bash(principal: Annotated[Principal, Depends(current_principal)]) -> bool:
+    """Whether this caller may run bash cells: bash is the one kind of cell that is not confined
+    by what it computes, so a throw-away demo account (which anyone can make) may not."""
+    return principal.user.kind is not UserKind.DEMO
+
+
 CurrentUser = Annotated[Principal, Depends(current_principal)]
 Owner = Annotated[str, Depends(current_owner)]
+CanRunBash = Annotated[bool, Depends(runs_bash)]
 
 #: Dependencies that guard a whole router (see ``nixstudio.app.create_app``).
 authenticated = Depends(current_principal)
