@@ -19,3 +19,10 @@ threads = 4
 # memory_limit_mb = 2048       # address space
 # cpu_factor = 4.0             # CPU seconds per second of the cell's timeout
 # file_limit_mb = 64           # largest single file a cell may write
+
+# What is happening inside (step 12): Prometheus metrics at /metrics, traces over OTLP.
+[telemetry]
+service_name = "nixstudio"
+# metrics_token = ...            # put it in .env as ARCHE_TELEMETRY_METRICS_TOKEN, not here
+# otlp_endpoint = "http://localhost:4318"
+# trace_sample = 0.1
