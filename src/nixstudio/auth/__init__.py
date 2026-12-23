@@ -18,6 +18,7 @@ from nixstudio.auth.errors import (
     AuthUnavailableError,
     DemoDisabledError,
     DemoLimitError,
+    DemoPasswordError,
     InsufficientScopeError,
     InvalidTokenRequestError,
     LoginError,
@@ -54,6 +55,7 @@ from nixstudio.auth.models import (
     UserKind,
     scope_for_method,
 )
+from nixstudio.auth.network import Proxies, client_address, trusted_proxies
 from nixstudio.auth.properties import AuthConfig
 from nixstudio.auth.protocols import (
     AccountStore,
@@ -108,6 +110,7 @@ __all__ = [
     "CookieSpec",
     "DemoDisabledError",
     "DemoLimitError",
+    "DemoPasswordError",
     "GitHubProvider",
     "GoogleProvider",
     "HttpReply",
@@ -129,6 +132,7 @@ __all__ = [
     "ProviderFactory",
     "ProviderIdentity",
     "ProviderInfo",
+    "Proxies",
     "PurgeReport",
     "Removal",
     "SessionRecord",
@@ -142,6 +146,7 @@ __all__ = [
     "UserKind",
     "builtin_providers",
     "callback_url",
+    "client_address",
     "hash_token",
     "login_url",
     "new_id",
@@ -150,4 +155,5 @@ __all__ = [
     "pkce_challenge",
     "safe_redirect",
     "scope_for_method",
+    "trusted_proxies",
 ]
