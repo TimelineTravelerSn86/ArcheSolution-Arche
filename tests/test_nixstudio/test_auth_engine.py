@@ -45,6 +45,7 @@ def test_the_module_declares_what_it_provides_needs_and_may_use():
         "LoggerProtocol",
         "NotebooksProtocol",
         "TerminalProtocol",
+        "TelemetryProtocol",
     }
     assert AuthApi.sections == ((AuthConfig, AuthSettings),)
 
@@ -55,7 +56,7 @@ def test_the_engine_starts_the_database_notebooks_and_terminal_before_auth():
     for earlier in ("arche.ext.database", "nixstudio.notebooks", "nixstudio.terminal"):
         assert order.index(earlier) < order.index("nixstudio.auth")
     keys = {s.key for s in settings_api.settings.specs() if s.key.startswith("auth_")}
-    assert len(keys) == 25 and {"auth_mode", "auth_google_client_secret"} <= keys
+    assert len(keys) == 27 and {"auth_mode", "auth_google_client_secret"} <= keys
 
 
 def test_without_a_database_the_engine_refuses_to_wire():
