@@ -9,6 +9,7 @@ import pytest
 from auth_fakes import Clock, FakeProvider, providers_of
 from fastapi_stubs import stubbed
 
+from arche.limits import LimitsProtocol
 from arche.settings import EnvSource, SettingsApi
 from nixstudio.auth import (
     CALLBACK_PATH,
@@ -18,6 +19,7 @@ from nixstudio.auth import (
     AuthProtocol,
     AuthSessionNotFoundError,
     AuthTokenNotFoundError,
+    DemoPasswordError,
     InsufficientScopeError,
     NotAuthenticatedError,
     OriginNotAllowedError,
@@ -70,6 +72,7 @@ def served(env=None):
                             wanted = inspect.signature(function).parameters
                             given = {
                                 "auth": auth,
+                                "limits": engine.get(LimitsProtocol),
                                 "request": api.auth_routes.Request(),
                                 "response": api.auth_routes.Response(),
                                 **arguments,
@@ -161,7 +164,7 @@ async def test_the_provider_list_says_how_to_sign_in(api, auth, ctx, call):
                 "login_url": "http://localhost:8000/api/auth/login/fake",
             }
         ],
-        "demo": {"enabled": True, "ttl": 86400.0},
+        "demo": {"enabled": True, "ttl": 86400.0, "needs_password": False},
     }
 
 
@@ -600,10 +603,38 @@ async def test_a_token_cannot_make_list_or_revoke_tokens_or_touch_sessions_or_th
     assert await auth.authenticate(session) is not None and len(await auth.tokens(me)) == 1
 
 
-def test_exactly_the_routes_that_run_code_ask_for_the_run_scope():
+# What a route handler calls when it executes someone's code. A route that calls any of these
+# must ask for the `run` scope and be rate limited; this is read from the handlers' own source,
+# so a new route that runs code cannot be forgotten by a list that nobody updates.
+EXECUTES = {"run_cell", "stream_cell", "stream_notebook", "execute"}
+EXECUTES_ON_RUNNER = {"run", "stream"}  # generic names: only when called on the runner
+
+
+def calls_that_execute(function):
+    import ast
+    import textwrap
+
+    tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+    calls = [
+        node.func
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    ]
+    return {
+        call.attr
+        for call in calls
+        if call.attr in EXECUTES
+        or (
+            call.attr in EXECUTES_ON_RUNNER
+            and isinstance(call.value, ast.Name)
+            and call.value.id == "runner"
+        )
+    }
+
+
+def test_exactly_the_routes_that_run_code_ask_for_the_run_scope_and_are_rate_limited():
     with stubbed() as api:
-        found = set()
-        for module in (
+        routers = (
             api.routes,
             api.runner_routes,
             api.auth_routes,
@@ -611,17 +642,27 @@ def test_exactly_the_routes_that_run_code_ask_for_the_run_scope():
             api.diff_routes,
             api.catalog_routes,
             api.terminal_routes,
-        ):
-            for key, (_, options) in module.router.routes.items():
-                extra = options.get("openapi_extra") or {}
-                if extra.get("x-scope") == "run":
-                    found.add(key)
-        assert found == {
+        )
+        declared, executing, limited = set(), set(), set()
+        for module in routers:
+            for key, (function, options) in module.router.routes.items():
+                if (options.get("openapi_extra") or {}).get("x-scope") == "run":
+                    declared.add(key)
+                if calls_that_execute(function):
+                    executing.add(key)
+                if options.get("dependencies"):
+                    limited.add(key)
+        expected = {
             ("POST", "/notebooks/{notebook_id}/cells/{cell_id}/run"),
+            ("POST", "/notebooks/{notebook_id}/cells/{cell_id}/run/stream"),
+            ("POST", "/notebooks/{notebook_id}/run/stream"),
             ("POST", "/run"),
             ("POST", "/run/stream"),
             ("POST", "/terminal/sessions/{session_id}/exec"),
         }
+        assert executing == expected, "a route runs code that this test does not know about"
+        assert declared == expected  # every one of them asks for the run scope...
+        assert expected <= limited  # ...and every one of them is rate limited
         assert api.deps.RUNS_CODE == {"x-scope": "run"}
 
 
@@ -631,3 +672,106 @@ def test_the_scopes_the_api_accepts_are_the_scopes_the_service_knows():
     with stubbed() as api:
         hint = typing.get_type_hints(api.schemas.TokenIn)["scopes"]  # list[Literal[...]]
         assert set(typing.get_args(typing.get_args(hint)[0])) == set(SCOPES)
+
+
+# -- demo accounts: rationed, optionally private, and smaller ---------------------------------
+def from_address(api, peer, forwarded=None):
+    headers = {"user-agent": UA}
+    if forwarded:
+        headers["x-forwarded-for"] = forwarded
+    return api.auth_routes.Request(headers=headers, client=SimpleNamespace(host=peer))
+
+
+async def start_demo(api, call, peer, forwarded=None, **more):
+    return await call("POST", "/auth/demo", request=from_address(api, peer, forwarded), **more)
+
+
+@served()
+async def test_starting_demo_accounts_is_rationed_per_client_address(api, auth, ctx, call):
+    for _ in range(3):
+        await start_demo(api, call, "203.0.113.5")
+    with pytest.raises(api.limits.HTTPException) as refused:
+        await start_demo(api, call, "203.0.113.5")
+    assert refused.value.status_code == 429 and "Retry-After" in refused.value.headers
+    await start_demo(api, call, "203.0.113.6")  # somebody else is not punished for it
+    assert auth.stats().demo_users == 4  # the refused attempt made no account
+
+
+@served({"ARCHE_LIMITS_OVERRIDES": "demo.any=2/60"})
+async def test_starting_them_is_also_limited_for_all_addresses_together(api, auth, ctx, call):
+    await start_demo(api, call, "203.0.113.1")
+    await start_demo(api, call, "203.0.113.2")
+    with pytest.raises(api.limits.HTTPException) as refused:
+        await start_demo(api, call, "203.0.113.3")
+    assert refused.value.status_code == 429
+
+
+@served()
+async def test_a_header_from_a_client_that_is_not_a_trusted_proxy_buys_nothing(
+    api, auth, ctx, call
+):
+    for number in range(3):  # a script that sends a new "client" with every request
+        await start_demo(api, call, "203.0.113.5", forwarded=f"198.51.100.{number}")
+    with pytest.raises(api.limits.HTTPException):
+        await start_demo(api, call, "203.0.113.5", forwarded="198.51.100.99")
+
+
+@served({"ARCHE_AUTH_TRUSTED_PROXIES": "10.0.0.0/8"})
+async def test_behind_a_trusted_proxy_people_are_told_apart_and_forgeries_are_not_believed(
+    api, auth, ctx, call
+):
+    for _ in range(3):  # the proxy says this is one person (whatever they wrote before it)
+        await start_demo(api, call, "10.0.0.2", forwarded="6.6.6.6, 198.51.100.7")
+    with pytest.raises(api.limits.HTTPException):
+        await start_demo(api, call, "10.0.0.2", forwarded=f"{id(auth)}, 198.51.100.7")
+    await start_demo(api, call, "10.0.0.2", forwarded="198.51.100.8")  # a different person
+
+
+@served({"ARCHE_AUTH_DEMO_PASSWORD": "letmein"})
+async def test_a_private_demo_needs_its_password_and_guesses_are_rationed(api, auth, ctx, call):
+    assert (await call("GET", "/auth/providers"))["demo"]["needs_password"] is True
+    with pytest.raises(DemoPasswordError):
+        await start_demo(api, call, "203.0.113.5")
+    with pytest.raises(DemoPasswordError):
+        await start_demo(api, call, "203.0.113.5", body=api.schemas.DemoIn(password="guess"))
+    ok = await start_demo(api, call, "203.0.113.5", body=api.schemas.DemoIn(password="letmein"))
+    assert ok["user"]["kind"] == "demo"
+    with pytest.raises(api.limits.HTTPException) as refused:  # the fourth try of any kind
+        await start_demo(api, call, "203.0.113.5", body=api.schemas.DemoIn(password="letmein"))
+    assert refused.value.status_code == 429
+
+
+@served()
+async def test_a_demo_account_has_a_smaller_allowance_than_a_member(api, auth, ctx, call):
+    limits = ctx.engine.get(LimitsProtocol)
+    check = api.limits.rate_limited("run").dependency
+    demo = await auth.authenticate((await auth.demo_login()).token)
+    for _ in range(10):
+        await check(demo, limits)
+    with pytest.raises(api.limits.HTTPException) as refused:
+        await check(demo, limits)
+    assert refused.value.status_code == 429
+    member = await auth.authenticate(await signed_in(api, auth, ctx, call))
+    for _ in range(30):
+        await check(member, limits)
+    with pytest.raises(api.limits.HTTPException):
+        await check(member, limits)
+
+
+@served()
+async def test_running_a_whole_notebook_costs_five_single_runs(api, auth, ctx, call):
+    limits = ctx.engine.get(LimitsProtocol)
+    whole = api.limits.rate_limited("run", cost=api.limits.RUN_ALL_COST).dependency
+    member = await auth.authenticate(await signed_in(api, auth, ctx, call))
+    for _ in range(6):  # 30 / 5
+        await whole(member, limits)
+    with pytest.raises(api.limits.HTTPException):
+        await whole(member, limits)
+
+
+@served()
+async def test_only_a_demo_account_is_kept_from_bash(api, auth, ctx, call):
+    demo = await auth.authenticate((await auth.demo_login()).token)
+    member = await auth.authenticate(await signed_in(api, auth, ctx, call))
+    assert await api.deps.runs_bash(demo) is False
+    assert await api.deps.runs_bash(member) is True
