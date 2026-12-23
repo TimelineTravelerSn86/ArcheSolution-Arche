@@ -14,6 +14,7 @@ import re
 
 from arche.core import SettingRef, SettingsView
 from arche.core.casts import non_negative_float, one_of, positive_float, positive_int, to_bool
+from nixstudio.auth.network import Proxies, trusted_proxies
 from nixstudio.auth.redirects import (
     callback_url,
     login_url,
@@ -147,6 +148,22 @@ class AuthConfig(SettingsView):
         True,
         to_bool,
         "Let anyone start a throw-away demo account without signing in with a provider.",
+    )
+    demo_password = SettingRef(
+        "auth_demo_password",
+        "",
+        _text,
+        "If set, starting a demo account needs this password (a private demo). Empty: anyone "
+        "may, within the fair-use limits.",
+    )
+    trusted_proxies = SettingRef(
+        "auth_trusted_proxies",
+        Proxies(),
+        trusted_proxies,
+        "Addresses or networks of the reverse proxies in front of this server, separated by "
+        "commas (`unix` if they reach it over a unix socket). Only requests from these are "
+        "believed when they say who the client is (X-Forwarded-For). Behind a proxy this MUST "
+        "be set, or every person looks like the proxy and shares one fair-use allowance.",
     )
     demo_ttl = SettingRef(
         "auth_demo_ttl",
