@@ -11,8 +11,10 @@ What this does about the fact that a cell is arbitrary code:
 * its memory, CPU time and file sizes are capped (``confine``), so one cell cannot starve the
   others or the server.
 
-This is not a sandbox: a bash cell can still do anything the server's user can. That is why bash
-cells are off unless ``runner_bash_enabled`` is set.
+A bash cell is also confined (``sandbox``): its own namespaces, a read-only view of the system and
+no network. That is a container, not a virtual machine, and bash cells are still off unless
+``runner_bash_enabled`` is set. If the sandbox cannot be had, bash cells do not run, unless the
+operator chose ``runner_sandbox = none``.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping
 
-from nixstudio.runner import confine
+from nixstudio.runner import confine, sandbox
 from nixstudio.runner.errors import RunnerUnavailableError
 from nixstudio.runner.events import Emit
 from nixstudio.runner.models import CellKind, EvalMode, Execution, Limits, RunRequest
@@ -94,14 +96,51 @@ class SubprocessRunner:
         *,
         environ: Callable[[], Mapping[str, str]] = lambda: os.environ,
         which: Callable[[str], str | None] = shutil.which,
+        resolve_sandbox: Callable[..., sandbox.Verdict] = sandbox.resolve,
     ) -> None:
         self._config = config
         self._environ = environ
         self._which = which
+        self._resolve_sandbox = resolve_sandbox
+        self._verdict: sandbox.Verdict | None = None
+        self._verdict_for: tuple[object, ...] = ()
 
     # -- Runner ---------------------------------------------------------------------
     def available(self, kind: CellKind) -> bool:
-        return self._which(self._configured(kind)) is not None
+        if self._which(self._configured(kind)) is None:
+            return False
+        return kind is not CellKind.BASH or self.verdict().usable
+
+    def why_not(self, kind: CellKind) -> str | None:
+        """Why this adapter cannot run cells of ``kind`` here, in words an operator can act on."""
+        configured = self._configured(kind)
+        if self._which(configured) is None:
+            return f"{configured!r} was not found on PATH"
+        if kind is CellKind.BASH and not self.verdict().usable:
+            return f"bash cells need a sandbox, and {self.verdict().reason}"
+        return None
+
+    def sandbox_status(self) -> str:
+        """``bubblewrap``, ``off`` (the operator chose none) or ``unavailable``."""
+        return self.verdict().state
+
+    def verdict(self) -> sandbox.Verdict:
+        """How bash cells are confined. Worked out by trying it (a few milliseconds), then kept
+        for as long as the settings it depends on stay as they were: settings are read live, so a
+        changed one applies to the next cell."""
+        config = self._config
+        bash = self._which(config.bash_binary)
+        key = (config.sandbox, config.bwrap_binary, config.sandbox_network, bash)
+        if self._verdict is None or key != self._verdict_for:
+            self._verdict = self._resolve_sandbox(
+                config.sandbox,
+                config.bwrap_binary,
+                network=config.sandbox_network,
+                bash=bash,
+                which=self._which,
+            )
+            self._verdict_for = key
+        return self._verdict
 
     async def run(self, request: RunRequest, limits: Limits) -> Execution:
         return await self._run(request, limits, None)
@@ -111,16 +150,21 @@ class SubprocessRunner:
 
     async def _run(self, request: RunRequest, limits: Limits, emit: Emit | None) -> Execution:
         configured = self._configured(request.kind)
+        if (reason := self.why_not(request.kind)) is not None:
+            raise RunnerUnavailableError(reason)
         binary = self._which(configured)
-        if binary is None:
-            raise RunnerUnavailableError(f"{configured!r} was not found on PATH")
+        assert binary is not None  # why_not() just said it exists
         argv, command = self._argv(request, binary, configured)
 
         caps = confine.Caps.of(limits)
+        confined = request.kind is CellKind.BASH and self.verdict().sandbox is not None
         started = time.perf_counter()
         with tempfile.TemporaryDirectory(prefix="nixstudio-run-") as workdir:
             environment = clean_environment(self._environ(), workdir)
             confine.adjust_environment(environment, caps)
+            if confined:
+                assert self._verdict is not None and self._verdict.sandbox is not None
+                argv = self._verdict.sandbox.command(argv, workdir)
             try:
                 process = await asyncio.create_subprocess_exec(
                     *confine.wrap(argv, caps),
@@ -135,7 +179,7 @@ class SubprocessRunner:
                 raise RunnerUnavailableError(f"cannot start {configured!r}: {exc}") from exc
             out, err, timed_out = await self._supervise(process, limits, emit)
         stderr = err.text()
-        if note := confine.explain(process.returncode, caps):
+        if note := confine.explain(process.returncode, caps, sandboxed=confined):
             stderr += ("" if not stderr or stderr.endswith("\n") else "\n") + note
             if emit is not None:
                 emit("stderr", note)
