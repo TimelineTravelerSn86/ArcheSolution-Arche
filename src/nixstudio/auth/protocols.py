@@ -23,6 +23,7 @@ from nixstudio.auth.models import (
     User,
     UserKind,
 )
+from nixstudio.auth.network import Proxies
 from nixstudio.auth.properties import AuthConfig
 
 
@@ -80,6 +81,12 @@ class AuthSettings(Protocol):
 
     @property
     def auth_demo_enabled(self) -> bool: ...
+
+    @property
+    def auth_demo_password(self) -> str: ...
+
+    @property
+    def auth_trusted_proxies(self) -> Proxies: ...
 
     @property
     def auth_demo_ttl(self) -> float: ...
@@ -285,7 +292,12 @@ class AuthProtocol(Protocol):
         error: str | None = None,
     ) -> LoginResult: ...
 
-    async def demo_login(self, *, agent: str = "") -> LoginResult: ...
+    def client_address(self, peer: str | None, forwarded_for: str | None) -> str:
+        """The key that stands for the client of a request (see ``auth.network``): the
+        forwarded address only when ``peer`` is one of the configured proxies."""
+        ...
+
+    async def demo_login(self, *, agent: str = "", password: str | None = None) -> LoginResult: ...
 
     async def authenticate(self, token: str | None) -> Principal | None:
         """The session a cookie value belongs to, or None. Never raises for a bad token."""
