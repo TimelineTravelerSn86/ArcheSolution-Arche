@@ -109,19 +109,30 @@ def adjust_environment(environ: dict[str, str], caps: Caps) -> None:
         environ.setdefault("MALLOC_ARENA_MAX", "2")
 
 
-def explain(returncode: int | None, caps: Caps) -> str:
+def cap_signal(returncode: int | None, *, sandboxed: bool = False) -> int | None:
+    """The cap signal (``SIGXCPU``, ``SIGXFSZ``) that ended a process, if one did. A process
+    killed by a signal has a negative status; inside a sandbox the sandbox itself is the process
+    we started, and it reports its child's death as 128 plus the signal."""
+    if returncode is None or not SUPPORTED:
+        return None
+    number = -returncode if returncode < 0 else (returncode - 128 if sandboxed else 0)
+    return number if number in CAP_SIGNALS else None
+
+
+def explain(returncode: int | None, caps: Caps, *, sandboxed: bool = False) -> str:
     """A line for the end of stderr when a cap (not the timeout) is why the cell stopped.
 
     Only the two signals say so unambiguously. Running out of memory shows up as the program's
     own out-of-memory error, which is left as it is."""
-    if returncode is None or returncode >= 0 or not SUPPORTED:
+    number = cap_signal(returncode, sandboxed=sandboxed)
+    if number is None:
         return ""
-    if -returncode == signal.SIGXCPU:
+    if number == signal.SIGXCPU:
         return (
             f"nixstudio: stopped, the cell used more than {caps.cpu_seconds} s of CPU time "
             "(setting runner_cpu_factor)\n"
         )
-    if -returncode == signal.SIGXFSZ:
+    if number == signal.SIGXFSZ:
         return (
             f"nixstudio: stopped, the cell tried to write a file larger than "
             f"{caps.file_bytes // _MIB} MiB (setting runner_file_limit_mb)\n"
