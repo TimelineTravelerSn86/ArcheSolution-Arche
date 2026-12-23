@@ -48,6 +48,7 @@ def test_health_reports_the_engine_and_every_extension():
             "arche.logging",
             "arche.pool",
             "arche.ext.database",
+            "arche.telemetry",
             "arche.limits",
             "nixstudio.runner",
             "nixstudio.notebooks",
@@ -132,7 +133,13 @@ def test_bash_cells_are_simulated_unless_real_bash_is_enabled():
 
 
 def test_real_bash_runs_when_enabled():
-    app, _ = make_app({"ARCHE_RUNNER_MODE": "auto", "ARCHE_RUNNER_BASH_ENABLED": "true"})
+    app, _ = make_app(
+        {
+            "ARCHE_RUNNER_MODE": "auto",
+            "ARCHE_RUNNER_BASH_ENABLED": "true",
+            "ARCHE_RUNNER_SANDBOX": "none",
+        }
+    )
     with TestClient(app) as client:
         response = client.post("/api/run", json={"code": "echo $((6*7))", "kind": "bash"})
     assert response.json()["stdout"].strip() == "42" and response.json()["runner"] == "subprocess"
