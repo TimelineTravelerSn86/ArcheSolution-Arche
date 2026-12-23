@@ -70,6 +70,7 @@ from nixstudio.runner import (
     EvalMode,
     Execution,
     RunEvent,
+    RunnerDisabledError,
     RunnerProtocol,
     RunOutput,
     RunRequest,
@@ -437,18 +438,30 @@ class NotebookService:
 
     # -- running --------------------------------------------------------------------
     async def run_cell(
-        self, owner: str, notebook_id: str, cell_id: str, *, timeout: float | None = None
+        self,
+        owner: str,
+        notebook_id: str,
+        cell_id: str,
+        *,
+        timeout: float | None = None,
+        bash: bool = True,
     ) -> CellRun:
         runner = self._need_runner()
-        cell = await self._runnable_cell(owner, notebook_id, cell_id)
+        cell = await self._runnable_cell(owner, notebook_id, cell_id, bash=bash)
         execution = await runner.run(self._request(cell, timeout))  # a RunnerError saves nothing
         return await self._save_run(notebook_id, cell, execution)
 
     async def stream_cell(
-        self, owner: str, notebook_id: str, cell_id: str, *, timeout: float | None = None
+        self,
+        owner: str,
+        notebook_id: str,
+        cell_id: str,
+        *,
+        timeout: float | None = None,
+        bash: bool = True,
     ) -> AsyncGenerator[NotebookEvent]:
         runner = self._need_runner()
-        cell = await self._runnable_cell(owner, notebook_id, cell_id)
+        cell = await self._runnable_cell(owner, notebook_id, cell_id, bash=bash)
         async with aclosing(self._events_of(runner, self._request(cell, timeout))) as events:
             async for event in events:
                 if isinstance(event, RunStarted):
@@ -466,6 +479,7 @@ class NotebookService:
         cells: Sequence[str] | None = None,
         stop_on_error: bool = True,
         timeout: float | None = None,
+        bash: bool = True,
     ) -> AsyncIterator[NotebookEvent]:
         self._need_runner()
         notebook = await self.get(owner, notebook_id)
@@ -476,9 +490,13 @@ class NotebookService:
                 skipped += 1
                 yield CellSkipped(cell.id, "an earlier cell failed")
                 continue
+            if cell.kind is CellType.BASH and not bash:  # not a failure: it is just not for them
+                skipped += 1
+                yield CellSkipped(cell.id, "bash cells are for signed-in accounts")
+                continue
             try:
                 async with aclosing(
-                    self.stream_cell(owner, notebook_id, cell.id, timeout=timeout)
+                    self.stream_cell(owner, notebook_id, cell.id, timeout=timeout, bash=bash)
                 ) as events:
                     async for event in events:
                         yield event
@@ -497,7 +515,9 @@ class NotebookService:
             raise NotebooksUnavailableError("cells cannot be run: no runner is connected")
         return self._runner
 
-    async def _runnable_cell(self, owner: str, notebook_id: str, cell_id: str) -> Cell:
+    async def _runnable_cell(
+        self, owner: str, notebook_id: str, cell_id: str, *, bash: bool = True
+    ) -> Cell:
         _, store = self._storage()
 
         def load() -> Cell:
@@ -507,6 +527,8 @@ class NotebookService:
         cell: Cell = await self._io(load)
         if not cell.kind.runnable:
             raise InvalidNotebookError("markdown cells cannot be run")
+        if cell.kind is CellType.BASH and not bash:
+            raise RunnerDisabledError("bash cells are for signed-in accounts, not demo accounts")
         return cell
 
     @staticmethod
