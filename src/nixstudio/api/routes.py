@@ -8,15 +8,20 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 from arche.hosts.fastapi import Provide
-from nixstudio.api.deps import RUNS_CODE
+from nixstudio.api.deps import RUNS_CODE, CanRunBash
 from nixstudio.api.errors import http_error_for
 from nixstudio.api.limits import rate_limited
 from nixstudio.api.schemas import ExecutionOut, RunIn, RunnerStatusOut
 from nixstudio.api.sse import primed
 from nixstudio.api.streaming import EVENT_STREAM_RESPONSE, event_stream
-from nixstudio.runner import RunnerError, RunnerProtocol
+from nixstudio.runner import CellKind, RunnerDisabledError, RunnerError, RunnerProtocol
 
 router = APIRouter(tags=["runner"])
+
+
+def refuse_bash_for_demo(body: RunIn, allowed: bool) -> None:
+    if body.kind is CellKind.BASH and not allowed:
+        raise RunnerDisabledError("bash cells are for signed-in accounts, not demo accounts")
 
 
 @router.post(
@@ -33,10 +38,11 @@ router = APIRouter(tags=["runner"])
     openapi_extra=RUNS_CODE,
 )
 async def run_cell(
-    body: RunIn, runner: Annotated[RunnerProtocol, Provide(RunnerProtocol)]
+    body: RunIn, runner: Annotated[RunnerProtocol, Provide(RunnerProtocol)], bash: CanRunBash
 ) -> dict[str, Any]:
     """Run a Nix or bash cell and return its output, exit code and timing."""
     try:
+        refuse_bash_for_demo(body, bash)
         execution = await runner.run(body.to_request())
     except RunnerError as error:
         status, detail, headers = http_error_for(error)
@@ -59,12 +65,13 @@ async def run_cell(
     openapi_extra=RUNS_CODE,
 )
 async def stream_run(
-    body: RunIn, runner: Annotated[RunnerProtocol, Provide(RunnerProtocol)]
+    body: RunIn, runner: Annotated[RunnerProtocol, Provide(RunnerProtocol)], bash: CanRunBash
 ) -> StreamingResponse:
     """``/run`` as server-sent events (``started``, ``output``..., ``finished``). Closing the
     connection cancels the run. Refusals are ordinary HTTP errors, sent before the stream opens.
     """
     try:
+        refuse_bash_for_demo(body, bash)
         events = await primed(runner.stream(body.to_request()))
     except RunnerError as error:
         status, detail, headers = http_error_for(error)
