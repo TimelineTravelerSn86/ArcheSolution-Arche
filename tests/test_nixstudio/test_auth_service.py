@@ -705,7 +705,8 @@ async def test_the_status_lists_the_ways_to_sign_in(svc, ctx):
         ("fake", "Fake", "http://localhost:8000/api/auth/login/fake")
     ]
     assert (
-        status.to_dict()["demo"] == {"enabled": True, "ttl": DAY} and status.secure_cookies is False
+        status.to_dict()["demo"] == {"enabled": True, "ttl": DAY, "needs_password": False}
+        and status.secure_cookies is False
     )
 
 
