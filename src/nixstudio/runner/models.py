@@ -77,6 +77,7 @@ class RunnerStatus:
     mode: str
     nix_available: bool
     bash_enabled: bool
+    sandbox: str  # how bash cells are confined: bubblewrap, off, unavailable, or n/a
     active: int
     waiting: int
     concurrency: int
