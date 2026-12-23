@@ -213,12 +213,17 @@ class AuthStatus:
     demo_enabled: bool
     demo_ttl: float
     secure_cookies: bool
+    demo_needs_password: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "mode": self.mode,
             "providers": [provider.to_dict() for provider in self.providers],
-            "demo": {"enabled": self.demo_enabled, "ttl": self.demo_ttl},
+            "demo": {
+                "enabled": self.demo_enabled,
+                "ttl": self.demo_ttl,
+                "needs_password": self.demo_needs_password,
+            },
         }
 
 
