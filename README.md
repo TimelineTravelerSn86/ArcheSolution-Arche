@@ -52,7 +52,7 @@ python -m arche impact nixstudio.app:build_engine arche.ext.database   # what su
 src/arche/       the platform: core (kernel), engine (composition root), logging, settings,
                  pool, ext (database, redis), hosts (ASGI, FastAPI), audit, cli, scaffold
 src/nixstudio/   the application: runner, notebooks, nix, closure, diff, catalog, terminal, auth, api
-docs/            nix-studio/step-1 ... step-11, arche/ (principles), deploy.md
+docs/            nix-studio/step-1 ... step-12, arche/ (principles), deploy.md
 examples/        an optional extension (Redis) plugged into the same Engine
 tests/           one directory per package
 ```
