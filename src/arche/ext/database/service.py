@@ -250,7 +250,8 @@ class DatabaseService:
                 with self.read() as conn:
                     todo = self._unapplied(conn, module, migrations)
                 for migration in todo:
-                    applied.append(self._apply(module, migration))
+                    if (record := self._apply(module, migration)) is not None:
+                        applied.append(record)
         return tuple(applied)
 
     @staticmethod
@@ -284,13 +285,35 @@ class DatabaseService:
                 )
         return todo
 
-    def _apply(self, module: str, migration: Migration) -> AppliedMigration:
+    def _apply(self, module: str, migration: Migration) -> AppliedMigration | None:
+        """Apply one migration, or return None if another process got there first.
+
+        Several server processes starting together all find the same migration pending. The
+        transaction takes the write lock before anything else (``BEGIN IMMEDIATE``), so the
+        check below, made inside it, sees what the winner committed: exactly one applies it and
+        the rest move on instead of failing on "table already exists"."""
         started = time.perf_counter()
         record = AppliedMigration(
             module, migration.version, migration.name, migration.checksum, self._clock()
         )
         try:
             with self.transaction() as conn:
+                row = conn.execute(
+                    "SELECT checksum FROM arche_migrations WHERE module = ? AND version = ?",
+                    (module, migration.version),
+                ).fetchone()
+                if row is not None:
+                    if row["checksum"] != migration.checksum:
+                        raise MigrationError(
+                            f"{module}: migration {migration.version} ({migration.name}) was "
+                            "applied by another process with different contents"
+                        )
+                    self._log.info(
+                        "migration already applied by another process",
+                        module=module,
+                        version=migration.version,
+                    )
+                    return None
                 for statement in split_statements(migration.sql):
                     conn.execute(statement)
                 conn.execute(
