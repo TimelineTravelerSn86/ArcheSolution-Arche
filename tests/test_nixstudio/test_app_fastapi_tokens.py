@@ -246,3 +246,65 @@ def test_an_account_may_have_only_so_many_tokens():
         assert full.status_code == 409
         assert browser.delete(f"/api/auth/tokens/{first['id']}").status_code == 204
         make_token(browser)
+
+
+# -- the routes that stream a run ask for the run scope too ---------------------------------
+def test_a_token_without_run_cannot_run_cells_through_the_streaming_routes_either():
+    app, provider = make_app()
+    with TestClient(app) as browser, TestClient(app) as script:
+        sign_in(browser, provider)
+        notebook = browser.post("/api/notebooks", json={"cells": [{"source": "1 + 1"}]}).json()
+        nid, cid = notebook["id"], notebook["cells"][0]["id"]
+        no_run = auth_header(make_token(browser, ["read", "write"]))
+        with_run = auth_header(make_token(browser, ["run"]))
+        for path in (
+            f"/api/notebooks/{nid}/cells/{cid}/run",
+            f"/api/notebooks/{nid}/cells/{cid}/run/stream",
+            f"/api/notebooks/{nid}/run/stream",
+        ):
+            denied = script.post(path, headers=no_run)
+            assert denied.status_code == 403, path
+            assert 'scope="run"' in denied.headers["www-authenticate"]
+        # a run-only token passes the scope check; what the cell run then needs from the notebook
+        # is the owner's, so it is not refused for its scope
+        allowed = script.post(f"/api/notebooks/{nid}/cells/{cid}/run/stream", headers=with_run)
+        assert allowed.status_code == 200
+
+
+# -- demo accounts ------------------------------------------------------------------------------
+def test_starting_demo_accounts_is_rationed_and_says_so_with_a_retry_time():
+    app, _ = make_app()
+    with TestClient(app) as client:
+        for _ in range(3):
+            assert client.post("/api/auth/demo").status_code == 201
+        refused = client.post("/api/auth/demo")
+    assert refused.status_code == 429 and int(refused.headers["retry-after"]) >= 1
+
+
+def test_a_private_demo_asks_for_its_password():
+    app, _ = make_app({"ARCHE_AUTH_DEMO_PASSWORD": "letmein"})
+    with TestClient(app) as client:
+        assert client.get("/api/auth/providers").json()["demo"]["needs_password"] is True
+        assert client.post("/api/auth/demo").status_code == 403
+        assert client.post("/api/auth/demo", json={"password": "guess"}).status_code == 403
+        made = client.post("/api/auth/demo", json={"password": "letmein"})
+    assert made.status_code == 201 and made.json()["user"]["kind"] == "demo"
+
+
+def test_a_demo_account_cannot_run_bash_but_can_run_nix():
+    app, _ = make_app({"ARCHE_RUNNER_BASH_ENABLED": "true"})
+    with TestClient(app) as client:
+        assert client.post("/api/auth/demo").status_code == 201
+        refused = client.post("/api/run", json={"code": "echo hi", "kind": "bash"})
+        assert refused.status_code == 403 and "signed-in" in refused.json()["detail"]
+        assert client.post("/api/run", json={"code": "1 + 1"}).status_code == 200
+
+
+def test_demo_rationing_works_the_same_with_allowances_kept_in_the_database():
+    app, _ = make_app({"ARCHE_LIMITS_STORE": "database"})
+    with TestClient(app) as client:
+        for _ in range(3):
+            assert client.post("/api/auth/demo").status_code == 201
+        refused = client.post("/api/auth/demo")
+        assert client.get("/health").json()["status"] == "ok"
+    assert refused.status_code == 429 and int(refused.headers["retry-after"]) >= 1
