@@ -13,8 +13,8 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
 from arche.hosts.fastapi import Provide
-from nixstudio.api.deps import RUNS_CODE, Owner
-from nixstudio.api.limits import rate_limited
+from nixstudio.api.deps import RUNS_CODE, CanRunBash, Owner
+from nixstudio.api.limits import RUN_ALL_COST, rate_limited
 from nixstudio.api.openapi import Responses
 from nixstudio.api.schemas import (
     CellAddIn,
@@ -301,13 +301,14 @@ async def run_cell(
     cell_id: str,
     service: Service,
     owner: Owner,
+    bash: CanRunBash,
     body: CellRunIn | None = None,
 ) -> dict[str, Any]:
     """The output replaces the cell's previous one and gets the next execution count. Saving
     it does not change the notebook's revision. If the cell was edited while it ran, the
     result is returned with ``stored: false`` and nothing is saved."""
     run = await service.run_cell(
-        owner, notebook_id, cell_id, timeout=body.timeout if body else None
+        owner, notebook_id, cell_id, timeout=body.timeout if body else None, bash=bash
     )
     return run_dict(run)
 
@@ -317,12 +318,15 @@ async def run_cell(
     response_class=StreamingResponse,
     summary="Run a stored cell and watch its output arrive",
     responses={**_NOT_FOUND, **EVENT_STREAM_RESPONSE},
+    dependencies=[rate_limited("run")],
+    openapi_extra=RUNS_CODE,
 )
 async def stream_cell(
     notebook_id: str,
     cell_id: str,
     service: Service,
     owner: Owner,
+    bash: CanRunBash,
     body: CellRunIn | None = None,
 ) -> StreamingResponse:
     """The same as ``run``, as server-sent events: ``started``, then ``output`` for each chunk
@@ -330,7 +334,7 @@ async def stream_cell(
     (404, 422, 429...) are ordinary HTTP errors, sent before the stream opens. Closing the
     connection cancels the run, kills what it started, and saves nothing."""
     timeout = body.timeout if body else None
-    events = service.stream_cell(owner, notebook_id, cell_id, timeout=timeout)
+    events = service.stream_cell(owner, notebook_id, cell_id, timeout=timeout, bash=bash)
     return event_stream(await primed(events))
 
 
@@ -339,12 +343,19 @@ async def stream_cell(
     response_class=StreamingResponse,
     summary="Run a notebook's code cells in order and watch them",
     responses={**_NOT_FOUND, **EVENT_STREAM_RESPONSE},
+    dependencies=[rate_limited("run", cost=RUN_ALL_COST)],
+    openapi_extra=RUNS_CODE,
 )
 async def stream_notebook(
-    notebook_id: str, service: Service, owner: Owner, body: RunAllIn | None = None
+    notebook_id: str,
+    service: Service,
+    owner: Owner,
+    bash: CanRunBash,
+    body: RunAllIn | None = None,
 ) -> StreamingResponse:
     """Runs each code cell as ``run/stream`` does, in notebook order. A cell that was not run
-    gets a ``skipped`` event; a final ``done`` event carries the totals."""
+    gets a ``skipped`` event; a final ``done`` event carries the totals. It costs as much of
+    the caller's allowance as five single runs, whatever the notebook holds."""
     options = body or RunAllIn()
     events = service.stream_notebook(
         owner,
@@ -352,6 +363,7 @@ async def stream_notebook(
         cells=options.cells,
         stop_on_error=options.stop_on_error,
         timeout=options.timeout,
+        bash=bash,
     )
     return event_stream(await primed(events))
 
