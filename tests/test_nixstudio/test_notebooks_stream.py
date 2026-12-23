@@ -154,7 +154,13 @@ async def test_every_event_says_which_cell_and_serialises_to_plain_data(svc, ctx
 
 
 @needs_bash
-@scenario({"ARCHE_RUNNER_MODE": "subprocess", "ARCHE_RUNNER_BASH_ENABLED": "true"})
+@scenario(
+    {
+        "ARCHE_RUNNER_MODE": "subprocess",
+        "ARCHE_RUNNER_BASH_ENABLED": "true",
+        "ARCHE_RUNNER_SANDBOX": "none",
+    }
+)
 async def test_a_real_cell_streams_live_and_what_is_saved_is_what_was_streamed(svc, ctx):
     notebook = await svc.create(
         OWNER, cells=[bash("echo one; sleep 0.3; echo two >&2; echo three")]
@@ -466,7 +472,13 @@ async def test_two_notebooks_can_run_at_once_with_their_own_numbering(svc, ctx):
 
 
 @needs_bash
-@scenario({"ARCHE_RUNNER_MODE": "subprocess", "ARCHE_RUNNER_BASH_ENABLED": "true"})
+@scenario(
+    {
+        "ARCHE_RUNNER_MODE": "subprocess",
+        "ARCHE_RUNNER_BASH_ENABLED": "true",
+        "ARCHE_RUNNER_SANDBOX": "none",
+    }
+)
 async def test_a_real_notebook_run_streams_each_cell_and_stops_at_the_failure(svc, ctx):
     notebook = await svc.create(
         OWNER, cells=[bash("echo first"), bash("echo oops >&2; exit 4"), bash("echo never")]
