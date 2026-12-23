@@ -12,6 +12,7 @@ from nixstudio.auth import (
     AuthUnavailableError,
     DemoDisabledError,
     DemoLimitError,
+    DemoPasswordError,
     InsufficientScopeError,
     InvalidTokenRequestError,
     LoginError,
@@ -147,6 +148,7 @@ _STATUS: tuple[tuple[type[Exception], int], ...] = (
     (LoginError, 400),  # a sign-in that expired, was reused or was refused
     (ProviderError, 502),  # Google or GitHub failed or could not be reached
     (DemoLimitError, 503),  # too many demo accounts right now
+    (DemoPasswordError, 403),  # this server asks for a password to start a demo account
     (AuthBusyError, 503),  # too many sign-ins in progress
     (AuthUnavailableError, 503),  # no database, or data that could not be erased
 )
