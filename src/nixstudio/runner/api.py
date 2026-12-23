@@ -8,6 +8,7 @@ from typing import cast
 from arche.core import Connector, Health, ModuleSpec, SettingsSwitch
 from arche.logging.protocols import LoggerProtocol
 from arche.pool.protocols import PoolProtocol
+from arche.telemetry import TelemetryProtocol
 from nixstudio.runner._meta import NAME, VERSION
 from nixstudio.runner.properties import RunnerConfig
 from nixstudio.runner.protocols import Runner, RunnerProtocol, RunnerSettings
@@ -29,7 +30,7 @@ class RunnerApi(Connector):
         name=NAME,
         version=VERSION,
         provides=(RunnerProtocol,),
-        optional=(RunnerSettings, LoggerProtocol, PoolProtocol),
+        optional=(RunnerSettings, LoggerProtocol, PoolProtocol, TelemetryProtocol),
         deferred=(PoolProtocol,),  # used when a cell runs, not while starting
     )
     sections = ((RunnerConfig, RunnerSettings),)
@@ -47,6 +48,7 @@ class RunnerApi(Connector):
         self._scripts = scripts
         self._logger: LoggerProtocol | None = None
         self._pool: PoolProtocol | None = None
+        self._telemetry: TelemetryProtocol | None = None
         self._service: RunnerService | None = None
 
     @property
@@ -61,6 +63,8 @@ class RunnerApi(Connector):
             service = RunnerService(config, adapters, pool=self._pool)
             if self._logger is not None:
                 service.attach_logger(self._logger.child("runner"))
+            if self._telemetry is not None:
+                service.use_telemetry(self._telemetry)
             self._service = service
         return self._service
 
@@ -79,6 +83,11 @@ class RunnerApi(Connector):
             self._pool = cast(PoolProtocol, pool)
             if self._service is not None:
                 self._service.use_pool(self._pool)
+        telemetry = dependencies.get(TelemetryProtocol)
+        if telemetry is not None:
+            self._telemetry = cast(TelemetryProtocol, telemetry)
+            if self._service is not None:
+                self._service.use_telemetry(self._telemetry)
 
     def provided(self) -> Mapping[type, object]:
         return {RunnerProtocol: self.service}
