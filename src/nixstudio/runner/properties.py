@@ -94,3 +94,20 @@ class RunnerConfig(SettingsView):
         "user can. With this off, bash cells are only ever simulated.",
     )
     bash_binary = SettingRef("runner_bash_binary", "bash", str, "The bash executable.")
+    sandbox = SettingRef(
+        "runner_sandbox",
+        "bubblewrap",
+        one_of("bubblewrap", "none"),
+        '"bubblewrap" runs bash cells in their own namespaces with a read-only view of the '
+        "system and no network (Linux; the tool must be installed and permitted). If it cannot "
+        'be had, bash cells do not run. "none" runs them as the server\'s own user, unconfined: '
+        "only for a server whose every user is trusted.",
+    )
+    bwrap_binary = SettingRef("runner_bwrap_binary", "bwrap", str, "The bubblewrap executable.")
+    sandbox_network = SettingRef(
+        "runner_sandbox_network",
+        False,
+        to_bool,
+        "Let sandboxed bash cells use the network. Off: they cannot reach anything, including "
+        "this server's own ports.",
+    )
