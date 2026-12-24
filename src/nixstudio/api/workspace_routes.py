@@ -9,6 +9,7 @@ import json
 import os
 import pty
 import struct
+import sys
 import termios
 from typing import Annotated
 
@@ -21,6 +22,9 @@ from nixstudio.workspace import WorkspaceProtocol
 
 router = APIRouter(tags=["workspace"])
 Service = Annotated[WorkspaceProtocol, Provide(WorkspaceProtocol)]
+
+# Runs in the child once the PTY is its stdio; uvloop calls preexec_fn before that.
+_LOGIN = "import os, sys; os.login_tty(0); os.execvp(sys.argv[1], sys.argv[1:])"
 
 
 @router.post("/workspace/tickets", status_code=201, openapi_extra=RUNS_CODE)
@@ -90,7 +94,7 @@ async def terminal(ws: WebSocket) -> None:
     process, tasks = None, []
     try:
         process = await asyncio.create_subprocess_exec(
-            *argv, stdin=slave, stdout=slave, stderr=slave, preexec_fn=lambda: os.login_tty(0)
+            sys.executable, "-c", _LOGIN, *argv, stdin=slave, stdout=slave, stderr=slave
         )
         os.close(slave)
         slave = -1

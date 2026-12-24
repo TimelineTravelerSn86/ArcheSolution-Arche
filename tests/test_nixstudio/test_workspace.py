@@ -25,7 +25,8 @@ class LocalShell:
 def client(monkeypatch, allow="builtin"):
     monkeypatch.setenv("ARCHE_AUTH_MODE", "open")
     monkeypatch.setenv("ARCHE_WORKSPACE_ALLOW", allow)
-    return TestClient(create_app(build_engine(workspace=WorkspaceApi(sandbox=LocalShell()))))
+    app = create_app(build_engine(workspace=WorkspaceApi(sandbox=LocalShell())))
+    return TestClient(app, backend_options={"use_uvloop": True})
 
 
 def test_terminal_and_cells_share_one_workspace(monkeypatch, tmp_path):
