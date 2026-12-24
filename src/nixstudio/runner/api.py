@@ -15,6 +15,7 @@ from nixstudio.runner.protocols import Runner, RunnerProtocol, RunnerSettings
 from nixstudio.runner.service import SIMULATED, SUBPROCESS, RunnerService
 from nixstudio.runner.simulated import Scripts, SimulatedRunner
 from nixstudio.runner.subprocess_runner import SubprocessRunner
+from nixstudio.workspace.protocols import WorkspaceProtocol
 
 
 class RunnerApi(Connector):
@@ -30,7 +31,13 @@ class RunnerApi(Connector):
         name=NAME,
         version=VERSION,
         provides=(RunnerProtocol,),
-        optional=(RunnerSettings, LoggerProtocol, PoolProtocol, TelemetryProtocol),
+        optional=(
+            RunnerSettings,
+            LoggerProtocol,
+            PoolProtocol,
+            TelemetryProtocol,
+            WorkspaceProtocol,
+        ),
         deferred=(PoolProtocol,),  # used when a cell runs, not while starting
     )
     sections = ((RunnerConfig, RunnerSettings),)
@@ -50,6 +57,7 @@ class RunnerApi(Connector):
         self._pool: PoolProtocol | None = None
         self._telemetry: TelemetryProtocol | None = None
         self._service: RunnerService | None = None
+        self._workspace: WorkspaceProtocol | None = None
 
     @property
     def service(self) -> RunnerService:
@@ -65,6 +73,7 @@ class RunnerApi(Connector):
                 service.attach_logger(self._logger.child("runner"))
             if self._telemetry is not None:
                 service.use_telemetry(self._telemetry)
+            service.workspace = self._workspace
             self._service = service
         return self._service
 
@@ -73,6 +82,7 @@ class RunnerApi(Connector):
             settings = dependencies.get(RunnerSettings)
             if settings is not None:
                 self._switch.point_to(settings)
+        self._workspace = dependencies.get(WorkspaceProtocol)
         logger = dependencies.get(LoggerProtocol)
         if logger is not None:
             self._logger = cast(LoggerProtocol, logger)
