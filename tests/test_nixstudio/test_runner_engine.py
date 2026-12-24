@@ -76,6 +76,7 @@ def test_the_extension_declares_what_it_provides_and_what_it_uses():
         "LoggerProtocol",
         "PoolProtocol",
         "TelemetryProtocol",
+        "WorkspaceProtocol",
     }
     assert RunnerApi.sections == ((RunnerConfig, RunnerSettings),)
 
