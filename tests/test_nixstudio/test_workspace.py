@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import time
 
 from fastapi.testclient import TestClient
@@ -41,6 +43,14 @@ def client(monkeypatch, allow="builtin"):
     return TestClient(app, backend_options={"use_uvloop": True})  # as uvicorn runs it
 
 
+@contextlib.contextmanager
+def socket(api):
+    # the test client cancels a handler that is still tidying up when the block ends
+    cancelled = contextlib.suppress(asyncio.CancelledError)
+    with cancelled, api.websocket_connect("/api/workspace/terminal") as ws:
+        yield ws
+
+
 def attach(api, ws, **extra):
     ws.send_json({"ticket": api.post("/api/workspace/tickets").json()["ticket"], **extra})
 
@@ -54,12 +64,12 @@ def read_until(ws, text):
 
 def test_a_command_keeps_running_after_you_leave(monkeypatch):
     with client(monkeypatch) as api:
-        with api.websocket_connect("/api/workspace/terminal") as ws:
+        with socket(api) as ws:
             attach(api, ws)
             ws.send_json({"type": "input", "data": "sleep 1; echo $((6*7))later\n"})
             read_until(ws, b"later")  # the typed line is echoed
         time.sleep(1.5)
-        with api.websocket_connect("/api/workspace/terminal") as ws:
+        with socket(api) as ws:
             attach(api, ws)
             read_until(ws, b"42later")
         assert len(api.get("/api/workspace/sessions").json()) == 1
@@ -90,3 +100,24 @@ def test_other_accounts_get_no_ticket(monkeypatch):
 def test_the_container_is_locked_down():
     args = DockerSandbox().run_args("u1")
     assert "--privileged" not in args and "no-new-privileges" in args and "runsc" in args
+
+
+def test_files_can_be_written_read_and_listed(monkeypatch, tmp_path):
+    with client(monkeypatch) as api:
+        url, path = "/api/workspace", str(tmp_path / "src" / "flake.nix")
+        assert api.put(f"{url}/file", json={"path": path, "content": "{ }\n"}).status_code == 204
+        assert api.get(f"{url}/file", params={"path": path}).json()["content"] == "{ }\n"
+        listed = api.get(f"{url}/files", params={"path": str(tmp_path / "src")})
+        assert listed.json() == ["flake.nix"]
+        assert api.get(f"{url}/file", params={"path": path + ".no"}).status_code == 409
+
+
+def test_erasing_an_owner_removes_their_sandboxes():
+    sandbox = LocalShell()
+    service = WorkspaceApi(sandbox=sandbox).service
+
+    async def go():
+        await service.create("u1", "lab")
+        return await service.purge("u1")
+
+    assert asyncio.run(go()) == 1 and not sandbox.made

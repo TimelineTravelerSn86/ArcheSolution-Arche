@@ -13,7 +13,7 @@ from arche.logging.protocols import LoggerProtocol
 from arche.telemetry import TelemetryProtocol
 from nixstudio.auth._meta import NAME, VERSION
 from nixstudio.auth.adapters.httpx_client import HttpxOAuthHttp
-from nixstudio.auth.erasers import NotebooksEraser, TerminalEraser
+from nixstudio.auth.erasers import NotebooksEraser, TerminalEraser, WorkspaceEraser
 from nixstudio.auth.migrations import MIGRATIONS, MODULE
 from nixstudio.auth.properties import AuthConfig
 from nixstudio.auth.protocols import (
@@ -29,6 +29,7 @@ from nixstudio.auth.service import AuthService
 from nixstudio.auth.store import SqliteAccountStore
 from nixstudio.notebooks import NotebooksProtocol
 from nixstudio.terminal import TerminalProtocol
+from nixstudio.workspace import WorkspaceProtocol
 
 
 class AuthApi(Connector):
@@ -52,9 +53,14 @@ class AuthApi(Connector):
             LoggerProtocol,
             NotebooksProtocol,
             TerminalProtocol,
+            WorkspaceProtocol,
             TelemetryProtocol,
         ),
-        deferred=(NotebooksProtocol, TerminalProtocol),  # used when an account is erased
+        deferred=(
+            NotebooksProtocol,
+            TerminalProtocol,
+            WorkspaceProtocol,
+        ),  # used when an account is erased
     )
     sections = ((AuthConfig, AuthSettings),)
 
@@ -79,6 +85,7 @@ class AuthApi(Connector):
         self._logger: LoggerProtocol | None = None
         self._notebooks: NotebooksProtocol | None = None
         self._terminal: TerminalProtocol | None = None
+        self._workspace: WorkspaceProtocol | None = None
         self._telemetry: TelemetryProtocol | None = None
         self._service: AuthService | None = None
 
@@ -99,6 +106,8 @@ class AuthApi(Connector):
                 service.add_eraser(NotebooksEraser(self._notebooks))
             if self._terminal is not None:
                 service.add_eraser(TerminalEraser(self._terminal))
+            if self._workspace is not None:
+                service.add_eraser(WorkspaceEraser(self._workspace))
             if self._telemetry is not None:
                 service.use_telemetry(self._telemetry)
             self._service = service
@@ -130,6 +139,11 @@ class AuthApi(Connector):
             self._telemetry = cast(TelemetryProtocol, telemetry)
             if self._service is not None:
                 self._service.use_telemetry(self._telemetry)
+        workspace = dependencies.get(WorkspaceProtocol)
+        if workspace is not None and self._workspace is None:
+            self._workspace = cast(WorkspaceProtocol, workspace)
+            if self._service is not None:
+                self._service.add_eraser(WorkspaceEraser(self._workspace))
         terminal = dependencies.get(TerminalProtocol)
         if terminal is not None:
             self._terminal = cast(TerminalProtocol, terminal)

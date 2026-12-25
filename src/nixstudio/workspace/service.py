@@ -308,6 +308,47 @@ class WorkspaceService:
         rows: list[dict[str, str]] = await self.sandbox.stats(owner)
         return rows
 
+    async def execute(self, owner: str, box: str, command: list[str], stdin: bytes = b"") -> str:
+        """Run one command in a sandbox and return its output, or raise with what it said."""
+        if box not in await self.boxes(owner):
+            raise KeyError(box)
+        await self.enter(owner, box)
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *self.sandbox.exec_argv(owner, box, "-i"),
+                *("timeout", "-s", "KILL", "90", *command),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            assert process.stdin
+            process.stdin.write(stdin)
+            process.stdin.close()
+            out, err = await asyncio.gather(
+                _capped(process.stdout, 4_000_000), _capped(process.stderr, 4_000)
+            )
+            if await process.wait():
+                raise LimitError(err[0].strip() or "the command failed or took too long")
+            if out[1]:
+                raise LimitError("the result is too large")
+            return out[0]
+        finally:
+            if process and process.returncode is None:
+                process.kill()
+            await self.leave(owner, box)
+
+    async def purge(self, owner: str) -> int:
+        """Delete everything an owner has here: shells, containers and volumes."""
+        if not self.sandbox.available():
+            return 0
+        for shell in self.sessions(owner):
+            await self.close(owner, shell.id)
+        made = await self.sandbox.boxes(owner)
+        for box in {"main", *made}:
+            await self.sandbox.remove(owner, box)
+        return len(made)
+
     async def shutdown(self) -> None:
         for shell in list(self.shells.values()):
             await self.close(shell.owner, shell.id)

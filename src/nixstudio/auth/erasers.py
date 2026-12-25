@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from nixstudio.notebooks import NotebooksProtocol
 from nixstudio.terminal import SessionNotFoundError, TerminalProtocol
+from nixstudio.workspace import WorkspaceProtocol
 
 
 class NotebooksEraser:
@@ -40,3 +41,15 @@ class TerminalEraser:
                 continue
             closed += 1
         return closed
+
+
+class WorkspaceEraser:
+    """Removes an owner's sandboxes: containers, files and installed packages."""
+
+    name = "workspace"
+
+    def __init__(self, workspace: WorkspaceProtocol) -> None:
+        self._workspace = workspace
+
+    async def erase_owner(self, owner: str) -> int:
+        return await self._workspace.purge(owner)

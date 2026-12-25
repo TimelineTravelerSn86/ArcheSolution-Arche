@@ -39,7 +39,9 @@ def route_template(scope: Scope) -> str:
     sub-application mounted at ``/api`` declares ``/runner``; the client called ``/api/runner``),
     or ``unmatched``. FastAPI/Starlette put the matched route in the scope while routing, so
     this is read after the request was handled."""
-    route = scope.get("route")
+    # newer FastAPI leaves an included router's prefix out of "route" and records it here
+    context = scope.get("fastapi", {}).get("effective_route_context")
+    route = context or scope.get("route")
     template = getattr(route, "path_format", None) or getattr(route, "path", None)
     if not template:
         return "unmatched"
