@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 import time
+from concurrent import futures
 
 from fastapi.testclient import TestClient
 
@@ -19,6 +20,11 @@ class LocalShell:
 
     def exec_argv(self, owner, box, *flags):
         return []
+
+    used = 0
+
+    async def disk(self, owner, box):
+        return self.used
 
     async def create(self, owner, box, size):
         self.made.add(box)
@@ -49,7 +55,7 @@ def client(monkeypatch, allow="builtin"):
 @contextlib.contextmanager
 def socket(api):
     # the test client cancels a handler that is still tidying up when the block ends
-    cancelled = contextlib.suppress(asyncio.CancelledError)
+    cancelled = contextlib.suppress(asyncio.CancelledError, futures.CancelledError)
     with cancelled, api.websocket_connect("/api/workspace/terminal") as ws:
         yield ws
 
@@ -138,5 +144,35 @@ def test_a_size_is_set_on_a_new_sandbox_and_changed_on_an_old_one():
     sandbox._docker = docker
     asyncio.run(sandbox.create("u1", "lab", "large"))
     asyncio.run(sandbox.create("u1", "lab", "small"))
+    calls = [c for c in calls if c[0] != "network"]
     assert calls[1][0] == "create" and "4g" in calls[1] and "-d" not in calls[1]
     assert calls[3][:3] == ("update", "--memory", "1g")
+
+
+def test_a_sandbox_over_its_disk_limit_is_warned_then_closed():
+    sandbox = LocalShell()
+    service = WorkspaceApi(sandbox=sandbox).service
+
+    async def go():
+        shell = await service.open("u1", "main")
+        sandbox.used = 11 * 2**30
+        await service.check_disk()
+        assert shell.id in service.shells and ("u1", "main") in service.over
+        sandbox.used = 20 * 2**30
+        await service.check_disk()
+        assert shell.id not in service.shells
+
+    asyncio.run(go())
+
+
+def test_sandboxes_get_their_own_network():
+    sandbox, calls = DockerSandbox(), []
+
+    async def docker(*args):
+        calls.append(args)
+        return (1 if args[:2] == ("network", "inspect") else 0), ""
+
+    sandbox._docker = docker
+    asyncio.run(sandbox.network())
+    assert "com.docker.network.bridge.enable_icc=false" in calls[1]
+    assert {"nixws", "--dns"} <= set(sandbox.run_args("u1"))

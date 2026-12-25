@@ -7,6 +7,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import pty
 import re
@@ -28,6 +29,7 @@ acting_user: ContextVar[tuple[str, str] | None] = ContextVar("acting_user", defa
 
 # Runs in the child once the PTY is its stdio; uvloop calls preexec_fn before that.
 _LOGIN = "import os, sys; os.login_tty(0); os.execvp(sys.argv[1], sys.argv[1:])"
+_FULL = "this sandbox is over its disk limit: run nix-collect-garbage -d, or delete files"
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 
 
@@ -60,12 +62,38 @@ class DockerSandbox:
         standard = (self.config.memory, self.config.cpus)
         return {"small": ("1g", "1"), "standard": standard, "large": ("4g", "4")}[size]
 
+    async def network(self) -> None:
+        """A network of our own, on which sandboxes cannot reach each other."""
+        name = self.config.network
+        if (
+            name in ("bridge", "host", "none")
+            or not (await self._docker("network", "inspect", name))[0]
+        ):
+            return
+        options = (
+            "com.docker.network.bridge.enable_icc=false",
+            "com.docker.network.bridge.name=nixws0",
+        )
+        flags = [a for option in options for a in ("-o", option)]
+        code, out = await self._docker("network", "create", *flags, name)
+        if code and "already exists" not in out:
+            raise LimitError(out[-500:])
+
+    async def disk(self, owner: str, box: str) -> int | None:
+        """Bytes used by a running sandbox."""
+        _, out = await self._docker(
+            "exec", self.name(owner, box), "du", "-sxk", "/", "/nix", "/root"
+        )
+        sizes = [line.split()[0] for line in out.splitlines() if line[:1].isdigit()]
+        return sum(map(int, sizes)) * 1024 if sizes else None
+
     async def create(self, owner: str, box: str, size: str) -> None:
         """Make a sandbox of this size, or change the size of an existing one."""
         n = self.name(owner, box)
         memory, cpus = self.limits(size)
         missing, _ = await self._docker("container", "inspect", n)
         if missing:
+            await self.network()
             args = ["create", *self.run_args(owner, box, size)[2:]]  # without "run -d"
         else:
             swap = f"{int(memory[:-1]) * 2}{memory[-1]}"
@@ -81,7 +109,20 @@ class DockerSandbox:
         caps = [a for cap in wanted for a in ("--cap-add", cap)]
         nix = "experimental-features = nix-command flakes\nsandbox = false\nfilter-syscalls = false"
         return [
-            *("run", "-d", "--init", "--name", n, "--runtime", c.runtime, "--network", c.network),
+            *(
+                "run",
+                "-d",
+                "--init",
+                "--name",
+                n,
+                "--runtime",
+                c.runtime,
+                "--network",
+                c.network,
+                "--dns",
+                c.dns,
+            ),
+            *("--ulimit", f"fsize={4 * 2**30}"),  # no single file above 4 GiB
             *("--cap-drop", "ALL", *caps, "--security-opt", "no-new-privileges"),
             *("--memory", memory, "--cpus", cpus, "--pids-limit", "512"),
             *("-v", f"{n}-nix:/nix", "-v", f"{n}-home:/root", "-w", "/root"),
@@ -92,6 +133,8 @@ class DockerSandbox:
         n = self.name(owner, box)
         code, state = await self._docker("inspect", "-f", "{{.State.Running}}", n)
         if code or state != "true":
+            if code:
+                await self.network()
             code, out = await self._docker(*(self.run_args(owner, box) if code else ["start", n]))
             if code:
                 raise LimitError(out[-500:])
@@ -198,6 +241,9 @@ class WorkspaceService:
         self.running: dict[tuple[str, str], int] = {}
         self.lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
+        self.used: dict[tuple[str, str], int] = {}
+        self.over: dict[tuple[str, str], float] = {}  # since when
+        self._guard: asyncio.Task[None] | None = None
 
     def allows(self, kind: str) -> bool:
         return kind in self.config.allow.split(",")
@@ -323,10 +369,16 @@ class WorkspaceService:
 
     async def stats(self, owner: str) -> list[dict[str, str]]:
         rows: list[dict[str, str]] = await self.sandbox.stats(owner)
+        for row in rows:
+            used = self.used.get((owner, row["sandbox"]))
+            gib = "" if used is None else f"{used / 2**30:.1f} / {self.config.disk_gb} GiB"
+            row["disk"] = gib
         return rows
 
     async def execute(self, owner: str, box: str, command: list[str], stdin: bytes = b"") -> str:
         """Run one command in a sandbox and return its output, or raise with what it said."""
+        if stdin and (owner, box) in self.over:
+            raise LimitError(_FULL)
         if box not in await self.boxes(owner):
             raise KeyError(box)
         await self.enter(owner, box)
@@ -366,7 +418,40 @@ class WorkspaceService:
             await self.sandbox.remove(owner, box)
         return len(made)
 
+    async def check_disk(self) -> None:
+        """Warn a sandbox over its limit; close its shells after 5 minutes, or at 150%."""
+        limit = self.config.disk_gb * 2**30
+        for key in list(self.running):
+            used = await self.sandbox.disk(*key)
+            if used is None:
+                continue
+            self.used[key] = used
+            if used <= limit:
+                self.over.pop(key, None)
+                continue
+            first = key not in self.over
+            since = self.over.setdefault(key, time.monotonic())
+            shells = [s for s in self.sessions(key[0]) if s.box == key[1]]
+            for shell in shells:
+                if used > limit * 1.5 or time.monotonic() - since >= 300:
+                    await self.close(key[0], shell.id)
+                elif first:
+                    shell.publish(f"\r\n{_FULL} within 5 minutes.\r\n".encode())
+
+    def watch_disk(self) -> None:
+        async def loop() -> None:
+            while True:
+                await asyncio.sleep(30)
+                try:
+                    await self.check_disk()
+                except Exception:
+                    logging.getLogger(__name__).exception("disk check failed")
+
+        self._guard = asyncio.get_running_loop().create_task(loop())
+
     async def shutdown(self) -> None:
+        if self._guard:
+            self._guard.cancel()
         for shell in list(self.shells.values()):
             await self.close(shell.owner, shell.id)
 
@@ -397,6 +482,8 @@ class CellRunner:
             flags = ["--eval", "--strict"] if request.mode is EvalMode.EVAL else []
             flags += ["--json"] if request.json_output and flags else []
             command = ["nix-instantiate", *flags, "-E", request.code]
+        if (self.owner, "main") in self.service.over:
+            return Execution(self.name, "", "", _FULL, 1, 0.0, False, False)
         await self.service.enter(self.owner, "main")
         process, started = None, time.monotonic()
         try:
