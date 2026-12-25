@@ -15,7 +15,7 @@ class WorkspaceConfig(SettingsView):
     cpus = SettingRef("workspace_cpus", "1", str, "CPU limit.")
     max_active = SettingRef("workspace_max_active", 10, positive_int, "Workspaces running at once.")
     idle = SettingRef(
-        "workspace_idle", 1800, positive_int, "Idle seconds before a terminal closes."
+        "workspace_idle", 43200, positive_int, "Idle seconds before a terminal closes."
     )
     max_sandboxes = SettingRef("workspace_max_sandboxes", 3, positive_int, "Sandboxes per user.")
     max_sessions = SettingRef("workspace_max_sessions", 8, positive_int, "Open shells per user.")

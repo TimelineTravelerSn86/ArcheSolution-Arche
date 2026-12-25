@@ -72,6 +72,7 @@ async def delete_sandbox(name: str, owner: Owner, workspaces: Service) -> None:
 
 @router.get("/workspace/sessions")
 async def list_sessions(owner: Owner, workspaces: Service) -> list[dict[str, str]]:
+    await workspaces.recover(owner)
     return [{"id": s.id, "sandbox": s.box} for s in workspaces.sessions(owner)]
 
 
@@ -167,6 +168,7 @@ async def terminal(ws: WebSocket) -> None:
         await ws.close(1008)
         return
     try:
+        await workspaces.recover(owner)
         mine = workspaces.sessions(owner)
         if hello.get("session"):
             shell = workspaces.get(owner, str(hello["session"]))

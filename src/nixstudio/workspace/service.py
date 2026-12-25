@@ -30,6 +30,31 @@ acting_user: ContextVar[tuple[str, str] | None] = ContextVar("acting_user", defa
 # Runs in the child once the PTY is its stdio; uvloop calls preexec_fn before that.
 _LOGIN = "import os, sys; os.login_tty(0); os.execvp(sys.argv[1], sys.argv[1:])"
 _FULL = "this sandbox is over its disk limit: run nix-collect-garbage -d, or delete files"
+# Shells live in tmux inside the sandbox, so they outlast this server. $1 is the session id.
+_FIND = 'T=$(command -v tmux || echo "$HOME/.nixws-tmux/bin/tmux"); '
+_SESSION = (
+    _FIND
+    + """
+export PROMPT_COMMAND='history -a'  # save every command at once
+[ -x "$T" ] || [ -n "$NIXWS_NO_INSTALL" ] || {
+    echo 'Preparing your sandbox (first time only)...'
+    nix build nixpkgs#tmux -o "$HOME/.nixws-tmux"
+}
+echo $$ > "/tmp/$1"
+[ -x "$T" ] && exec "$T" -u -L nixws start-server \\; set -g status off \\; \\
+    set -g history-limit 10000 \\; set -g default-terminal xterm-256color \\; \\
+    set -ga terminal-overrides ',xterm*:smcup@:rmcup@' \\; \\
+    new-session -A -s "$1" 'env BASHOPTS=histappend bash -l'
+exec env BASHOPTS=histappend bash -l
+"""
+)
+_LIST = _FIND + '"$T" -L nixws list-sessions -F "#{session_name}"'
+_PAST = _FIND + '"$T" -L nixws capture-pane -p -e -S -2000 -E -1 -t "$1"'
+_KILL = (
+    _FIND
+    + """"$T" -L nixws kill-session -t "$1" 2>/dev/null
+kill -HUP "$(cat "/tmp/$1")" 2>/dev/null; rm -f "/tmp/$1" """
+)
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 
 
@@ -250,6 +275,8 @@ class WorkspaceService:
         self.used: dict[tuple[str, str], int] = {}
         self.over: dict[tuple[str, str], float] = {}  # since when
         self._guard: asyncio.Task[None] | None = None
+        self.recovered: set[str] = set()
+        self._recovery = asyncio.Lock()
 
     def allows(self, kind: str) -> bool:
         return kind in self.config.allow.split(",")
@@ -284,7 +311,9 @@ class WorkspaceService:
             self.running[owner, box] -= 1
             if not self.running[owner, box]:
                 del self.running[owner, box]
-                await self.sandbox.stop(owner, box)  # files and packages persist
+                # after a restart there may be sessions we have not reattached to yet
+                if not await self._inside(owner, box, _LIST):
+                    await self.sandbox.stop(owner, box)  # files and packages persist
 
     async def boxes(self, owner: str) -> list[str]:
         return sorted({"main", *await self.sandbox.boxes(owner)})
@@ -314,14 +343,42 @@ class WorkspaceService:
         return shell
 
     async def open(self, owner: str, box: str) -> Shell:
+        await self.recover(owner)
         if box not in await self.boxes(owner):
             raise KeyError(box)
         if len(self.sessions(owner)) >= self.config.max_sessions:
             raise LimitError(f"you can have {self.config.max_sessions} sessions")
+        return await self._attach(owner, box, "nixws-" + secrets.token_hex(8))
+
+    async def recover(self, owner: str) -> None:
+        """Reattach to the shells that outlived a restart of this server."""
+        async with self._recovery:
+            if owner in self.recovered:
+                return
+            for box in await self.boxes(owner):
+                for sid in (await self._inside(owner, box, _LIST)).split():
+                    if sid.startswith("nixws-") and sid not in self.shells:
+                        past = await self._inside(owner, box, _PAST, sid)
+                        shell = await self._attach(owner, box, sid)
+                        if past:  # the blank lines keep it above what tmux redraws
+                            text = (past + "\n" * 60).replace("\n", "\r\n")
+                            shell.history[:0] = text.encode()
+            self.recovered.add(owner)
+
+    async def _inside(self, owner: str, box: str, script: str, *args: str) -> str:
+        """Run a script of ours in a sandbox; empty if it is stopped or the script fails."""
+        argv = [*self.sandbox.exec_argv(owner, box), "bash", "-c", script, "bash", *args]
+        process = await asyncio.create_subprocess_exec(
+            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+        out, _ = await process.communicate()
+        return "" if process.returncode else out.decode(errors="replace")
+
+    async def _attach(self, owner: str, box: str, sid: str) -> Shell:
+        """Show a session on a new PTY, creating it if it does not exist."""
         await self.enter(owner, box)
-        sid = "nixws-" + secrets.token_hex(8)
         argv = self.sandbox.exec_argv(owner, box, "-it", "-e", "TERM=xterm-256color")
-        argv += ["bash", "-c", f"echo $$ > /tmp/{sid}; exec bash -l"]
+        argv += ["bash", "-c", _SESSION, "bash", sid]
         master, slave = pty.openpty()
         try:
             process = await asyncio.create_subprocess_exec(
@@ -349,10 +406,8 @@ class WorkspaceService:
 
     async def close(self, owner: str, sid: str) -> None:
         shell = self.get(owner, sid)
-        # killing the docker client would leave the shell running inside, so signal it there
-        kill = f'kill -HUP "$(cat /tmp/{sid})"; rm -f /tmp/{sid}'
-        argv = [*self.sandbox.exec_argv(owner, shell.box), "bash", "-c", kill]
-        await (await asyncio.create_subprocess_exec(*argv)).wait()
+        # killing the docker client would leave the session running inside
+        await self._inside(owner, shell.box, _KILL, sid)
         await self._drop(shell)
 
     def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
@@ -456,10 +511,15 @@ class WorkspaceService:
         self._guard = asyncio.get_running_loop().create_task(loop())
 
     async def shutdown(self) -> None:
+        """Let go without ending anything: sandboxes and their sessions keep running."""
         if self._guard:
             self._guard.cancel()
-        for shell in list(self.shells.values()):
-            await self.close(shell.owner, shell.id)
+        while self.shells:
+            _, shell = self.shells.popitem()
+            shell.release()
+            if shell.process.returncode is None:
+                shell.process.kill()
+            await shell.process.wait()
 
 
 async def _capped(stream: asyncio.StreamReader | None, limit: int) -> tuple[str, bool]:

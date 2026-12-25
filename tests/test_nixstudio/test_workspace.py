@@ -1,12 +1,27 @@
 import asyncio
 import contextlib
+import shutil
+import subprocess
 import time
 from concurrent import futures
 
+import pytest
 from fastapi.testclient import TestClient
 
 from nixstudio.app import build_engine, create_app
 from nixstudio.workspace import DockerSandbox, WorkspaceApi
+
+
+def kill_tmux():
+    if shutil.which("tmux"):
+        subprocess.run(["tmux", "-L", "nixws", "kill-server"], capture_output=True)
+
+
+@pytest.fixture(autouse=True)
+def fresh_tmux():
+    kill_tmux()
+    yield
+    kill_tmux()
 
 
 class LocalShell:
@@ -46,6 +61,7 @@ class LocalShell:
 
 
 def client(monkeypatch, allow="builtin"):
+    monkeypatch.setenv("NIXWS_NO_INSTALL", "1")
     monkeypatch.setenv("ARCHE_AUTH_MODE", "open")
     monkeypatch.setenv("ARCHE_WORKSPACE_ALLOW", allow)
     app = create_app(build_engine(workspace=WorkspaceApi(sandbox=LocalShell())))
@@ -189,3 +205,43 @@ def test_a_started_sandbox_is_given_a_resolver_it_can_reach():
     asyncio.run(sandbox.start("u1", "main"))
     assert calls[-1][0] == "exec" and calls[-1][-1] == "1.1.1.1"
     assert "/etc/resolv.conf" in calls[-1][4]
+
+
+@pytest.mark.skipif(not shutil.which("tmux"), reason="needs tmux")
+def test_a_running_command_survives_a_server_restart(monkeypatch):
+    with client(monkeypatch) as api:
+        with socket(api) as ws:
+            attach(api, ws)
+            for _ in range(100):  # typing before tmux is up would not reach it
+                if subprocess.run(["tmux", "-L", "nixws", "ls"], capture_output=True).stdout:
+                    break
+                time.sleep(0.1)
+            time.sleep(0.5)
+            ws.send_json({"type": "input", "data": "sleep 3; echo $((6*7))alive\n"})
+            read_until(ws, b"alive")
+        before = api.get("/api/workspace/sessions").json()
+    time.sleep(3.5)
+    with client(monkeypatch) as api:  # a new server
+        assert api.get("/api/workspace/sessions").json() == before
+        with socket(api) as ws:
+            attach(api, ws, session=before[0]["id"])
+            read_until(ws, b"42alive")
+
+
+@pytest.mark.skipif(not shutil.which("tmux"), reason="needs tmux")
+def test_a_cell_does_not_stop_a_sandbox_that_still_has_sessions():
+    subprocess.run(["tmux", "-L", "nixws", "new-session", "-d", "-s", "nixws-old"], check=True)
+    sandbox, stopped = LocalShell(), []
+
+    async def stop(owner, box):
+        stopped.append(box)
+
+    sandbox.stop = stop
+    service = WorkspaceApi(sandbox=sandbox).service
+
+    async def go():
+        await service.enter("u1", "main")
+        await service.leave("u1", "main")
+
+    asyncio.run(go())
+    assert not stopped
