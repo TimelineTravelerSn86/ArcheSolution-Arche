@@ -345,7 +345,7 @@ async def test_deleting_the_account_erases_the_data_and_clears_the_cookie(api, a
     ctx.terminal.open(me.owner)
     response = api.auth_routes.Response()
     body = await call("DELETE", "/auth/me", principal=me, response=response)
-    assert body == {"erased": {"notebooks": 1, "terminal": 1}}
+    assert body == {"erased": {"notebooks": 1, "terminal": 1, "workspace": 0}}
     assert [c["key"] for c in response.deleted_cookies] == [auth.cookie_name]
     assert (
         await auth.authenticate(token) is None and (await ctx.notebooks.list(me.owner)).total == 0

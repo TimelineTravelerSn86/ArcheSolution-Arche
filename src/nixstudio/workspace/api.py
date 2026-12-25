@@ -46,6 +46,9 @@ class WorkspaceApi(Connector):
             running=len(service.running),
         )
 
+    async def start(self) -> None:
+        self.service.watch_disk()
+
     async def stop(self) -> None:
         if self._service is not None:
             await self._service.shutdown()

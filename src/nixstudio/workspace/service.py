@@ -7,6 +7,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import pty
 import re
@@ -28,6 +29,32 @@ acting_user: ContextVar[tuple[str, str] | None] = ContextVar("acting_user", defa
 
 # Runs in the child once the PTY is its stdio; uvloop calls preexec_fn before that.
 _LOGIN = "import os, sys; os.login_tty(0); os.execvp(sys.argv[1], sys.argv[1:])"
+_FULL = "this sandbox is over its disk limit: run nix-collect-garbage -d, or delete files"
+# Shells live in tmux inside the sandbox, so they outlast this server. $1 is the session id.
+_FIND = 'T=$(command -v tmux || echo "$HOME/.nixws-tmux/bin/tmux"); '
+_SESSION = (
+    _FIND
+    + """
+export PROMPT_COMMAND='history -a'  # save every command at once
+[ -x "$T" ] || [ -n "$NIXWS_NO_INSTALL" ] || {
+    echo 'Preparing your sandbox (first time only)...'
+    nix build nixpkgs#tmux -o "$HOME/.nixws-tmux"
+}
+echo $$ > "/tmp/$1"
+[ -x "$T" ] && exec "$T" -u -L nixws start-server \\; set -g status off \\; \\
+    set -g history-limit 10000 \\; set -g default-terminal xterm-256color \\; \\
+    set -ga terminal-overrides ',xterm*:smcup@:rmcup@' \\; \\
+    new-session -A -s "$1" 'env BASHOPTS=histappend bash -l'
+exec env BASHOPTS=histappend bash -l
+"""
+)
+_LIST = _FIND + '"$T" -L nixws list-sessions -F "#{session_name}"'
+_PAST = _FIND + '"$T" -L nixws capture-pane -p -e -S -2000 -E -1 -t "$1"'
+_KILL = (
+    _FIND
+    + """"$T" -L nixws kill-session -t "$1" 2>/dev/null
+kill -HUP "$(cat "/tmp/$1")" 2>/dev/null; rm -f "/tmp/$1" """
+)
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 
 
@@ -55,15 +82,74 @@ class DockerSandbox:
         out, _ = await p.communicate()
         return p.returncode or 0, out.decode(errors="replace").strip()
 
-    def run_args(self, owner: str, box: str = "main") -> list[str]:
+    def limits(self, size: str) -> tuple[str, str]:
+        """Memory and CPUs of a sandbox size; "standard" is what the settings say."""
+        standard = (self.config.memory, self.config.cpus)
+        return {"small": ("1g", "1"), "standard": standard, "large": ("4g", "4")}[size]
+
+    async def network(self) -> None:
+        """A network of our own, on which sandboxes cannot reach each other."""
+        name = self.config.network
+        if (
+            name in ("bridge", "host", "none")
+            or not (await self._docker("network", "inspect", name))[0]
+        ):
+            return
+        options = (
+            "com.docker.network.bridge.enable_icc=false",
+            "com.docker.network.bridge.name=nixws0",
+        )
+        flags = [a for option in options for a in ("-o", option)]
+        code, out = await self._docker("network", "create", *flags, name)
+        if code and "already exists" not in out:
+            raise LimitError(out[-500:])
+
+    async def disk(self, owner: str, box: str) -> int | None:
+        """Bytes used by a running sandbox."""
+        _, out = await self._docker(
+            "exec", self.name(owner, box), "du", "-sxk", "/", "/nix", "/root"
+        )
+        sizes = [line.split()[0] for line in out.splitlines() if line[:1].isdigit()]
+        return sum(map(int, sizes)) * 1024 if sizes else None
+
+    async def create(self, owner: str, box: str, size: str) -> None:
+        """Make a sandbox of this size, or change the size of an existing one."""
+        n = self.name(owner, box)
+        memory, cpus = self.limits(size)
+        missing, _ = await self._docker("container", "inspect", n)
+        if missing:
+            await self.network()
+            args = ["create", *self.run_args(owner, box, size)[2:]]  # without "run -d"
+        else:
+            swap = f"{int(memory[:-1]) * 2}{memory[-1]}"
+            args = ["update", "--memory", memory, "--memory-swap", swap, "--cpus", cpus, n]
+        code, out = await self._docker(*args)
+        if code:
+            raise LimitError(out[-500:])
+
+    def run_args(self, owner: str, box: str = "main", size: str = "standard") -> list[str]:
         n, c = self.name(owner, box), self.config
+        memory, cpus = self.limits(size)
         wanted = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL")
         caps = [a for cap in wanted for a in ("--cap-add", cap)]
         nix = "experimental-features = nix-command flakes\nsandbox = false\nfilter-syscalls = false"
         return [
-            *("run", "-d", "--init", "--name", n, "--runtime", c.runtime, "--network", c.network),
+            *(
+                "run",
+                "-d",
+                "--init",
+                "--name",
+                n,
+                "--runtime",
+                c.runtime,
+                "--network",
+                c.network,
+                "--dns",
+                c.dns,
+            ),
+            *("--ulimit", f"fsize={4 * 2**30}"),  # no single file above 4 GiB
             *("--cap-drop", "ALL", *caps, "--security-opt", "no-new-privileges"),
-            *("--memory", c.memory, "--cpus", c.cpus, "--pids-limit", "512"),
+            *("--memory", memory, "--cpus", cpus, "--pids-limit", "512"),
             *("-v", f"{n}-nix:/nix", "-v", f"{n}-home:/root", "-w", "/root"),
             *("-e", f"NIX_CONFIG={nix}", c.image, "sleep", "infinity"),
         ]
@@ -72,9 +158,17 @@ class DockerSandbox:
         n = self.name(owner, box)
         code, state = await self._docker("inspect", "-f", "{{.State.Running}}", n)
         if code or state != "true":
+            if code:
+                await self.network()
             code, out = await self._docker(*(self.run_args(owner, box) if code else ["start", n]))
             if code:
                 raise LimitError(out[-500:])
+        # Docker answers names on our own network at 127.0.0.11, which gVisor cannot reach,
+        # and --dns does not change what the sandbox is told. Docker rewrites the file on start.
+        line = 'echo "nameserver $1" > /etc/resolv.conf'
+        code, out = await self._docker("exec", n, "sh", "-c", line, "sh", self.config.dns)
+        if code:
+            raise LimitError(out[-500:])
 
     def exec_argv(self, owner: str, box: str, *flags: str) -> list[str]:
         return ["docker", "exec", *flags, "-w", "/root", self.name(owner, box)]
@@ -178,6 +272,11 @@ class WorkspaceService:
         self.running: dict[tuple[str, str], int] = {}
         self.lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
+        self.used: dict[tuple[str, str], int] = {}
+        self.over: dict[tuple[str, str], float] = {}  # since when
+        self._guard: asyncio.Task[None] | None = None
+        self.recovered: set[str] = set()
+        self._recovery = asyncio.Lock()
 
     def allows(self, kind: str) -> bool:
         return kind in self.config.allow.split(",")
@@ -212,21 +311,20 @@ class WorkspaceService:
             self.running[owner, box] -= 1
             if not self.running[owner, box]:
                 del self.running[owner, box]
-                await self.sandbox.stop(owner, box)  # files and packages persist
+                # after a restart there may be sessions we have not reattached to yet
+                if not await self._inside(owner, box, _LIST):
+                    await self.sandbox.stop(owner, box)  # files and packages persist
 
     async def boxes(self, owner: str) -> list[str]:
         return sorted({"main", *await self.sandbox.boxes(owner)})
 
-    async def create(self, owner: str, box: str) -> None:
+    async def create(self, owner: str, box: str, size: str = "standard") -> None:
         if not _NAME.fullmatch(box):
             raise LimitError("use 1-24 lowercase letters, digits or hyphens")
         existing = await self.boxes(owner)
-        if box in existing:
-            return
-        if len(existing) >= self.config.max_sandboxes:
+        if box not in existing and len(existing) >= self.config.max_sandboxes:
             raise LimitError(f"you can have {self.config.max_sandboxes} sandboxes")
-        await self.enter(owner, box)
-        await self.leave(owner, box)
+        await self.sandbox.create(owner, box, size)
 
     async def delete(self, owner: str, box: str) -> None:
         if box not in await self.boxes(owner):
@@ -245,14 +343,42 @@ class WorkspaceService:
         return shell
 
     async def open(self, owner: str, box: str) -> Shell:
+        await self.recover(owner)
         if box not in await self.boxes(owner):
             raise KeyError(box)
         if len(self.sessions(owner)) >= self.config.max_sessions:
             raise LimitError(f"you can have {self.config.max_sessions} sessions")
+        return await self._attach(owner, box, "nixws-" + secrets.token_hex(8))
+
+    async def recover(self, owner: str) -> None:
+        """Reattach to the shells that outlived a restart of this server."""
+        async with self._recovery:
+            if owner in self.recovered:
+                return
+            for box in await self.boxes(owner):
+                for sid in (await self._inside(owner, box, _LIST)).split():
+                    if sid.startswith("nixws-") and sid not in self.shells:
+                        past = await self._inside(owner, box, _PAST, sid)
+                        shell = await self._attach(owner, box, sid)
+                        if past:  # the blank lines keep it above what tmux redraws
+                            text = (past + "\n" * 60).replace("\n", "\r\n")
+                            shell.history[:0] = text.encode()
+            self.recovered.add(owner)
+
+    async def _inside(self, owner: str, box: str, script: str, *args: str) -> str:
+        """Run a script of ours in a sandbox; empty if it is stopped or the script fails."""
+        argv = [*self.sandbox.exec_argv(owner, box), "bash", "-c", script, "bash", *args]
+        process = await asyncio.create_subprocess_exec(
+            *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+        out, _ = await process.communicate()
+        return "" if process.returncode else out.decode(errors="replace")
+
+    async def _attach(self, owner: str, box: str, sid: str) -> Shell:
+        """Show a session on a new PTY, creating it if it does not exist."""
         await self.enter(owner, box)
-        sid = "nixws-" + secrets.token_hex(8)
         argv = self.sandbox.exec_argv(owner, box, "-it", "-e", "TERM=xterm-256color")
-        argv += ["bash", "-c", f"echo $$ > /tmp/{sid}; exec bash -l"]
+        argv += ["bash", "-c", _SESSION, "bash", sid]
         master, slave = pty.openpty()
         try:
             process = await asyncio.create_subprocess_exec(
@@ -280,10 +406,8 @@ class WorkspaceService:
 
     async def close(self, owner: str, sid: str) -> None:
         shell = self.get(owner, sid)
-        # killing the docker client would leave the shell running inside, so signal it there
-        kill = f'kill -HUP "$(cat /tmp/{sid})"; rm -f /tmp/{sid}'
-        argv = [*self.sandbox.exec_argv(owner, shell.box), "bash", "-c", kill]
-        await (await asyncio.create_subprocess_exec(*argv)).wait()
+        # killing the docker client would leave the session running inside
+        await self._inside(owner, shell.box, _KILL, sid)
         await self._drop(shell)
 
     def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
@@ -306,11 +430,96 @@ class WorkspaceService:
 
     async def stats(self, owner: str) -> list[dict[str, str]]:
         rows: list[dict[str, str]] = await self.sandbox.stats(owner)
+        for row in rows:
+            used = self.used.get((owner, row["sandbox"]))
+            gib = "" if used is None else f"{used / 2**30:.1f} / {self.config.disk_gb} GiB"
+            row["disk"] = gib
         return rows
 
+    async def execute(self, owner: str, box: str, command: list[str], stdin: bytes = b"") -> str:
+        """Run one command in a sandbox and return its output, or raise with what it said."""
+        if stdin and (owner, box) in self.over:
+            raise LimitError(_FULL)
+        if box not in await self.boxes(owner):
+            raise KeyError(box)
+        await self.enter(owner, box)
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *self.sandbox.exec_argv(owner, box, "-i"),
+                *("timeout", "-s", "KILL", "90", *command),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            assert process.stdin
+            process.stdin.write(stdin)
+            process.stdin.close()
+            out, err = await asyncio.gather(
+                _capped(process.stdout, 4_000_000), _capped(process.stderr, 4_000)
+            )
+            if await process.wait():
+                raise LimitError(err[0].strip() or "the command failed or took too long")
+            if out[1]:
+                raise LimitError("the result is too large")
+            return out[0]
+        finally:
+            if process and process.returncode is None:
+                process.kill()
+            await self.leave(owner, box)
+
+    async def purge(self, owner: str) -> int:
+        """Delete everything an owner has here: shells, containers and volumes."""
+        if not self.sandbox.available():
+            return 0
+        for shell in self.sessions(owner):
+            await self.close(owner, shell.id)
+        made = await self.sandbox.boxes(owner)
+        for box in {"main", *made}:
+            await self.sandbox.remove(owner, box)
+        return len(made)
+
+    async def check_disk(self) -> None:
+        """Warn a sandbox over its limit; close its shells after 5 minutes, or at 150%."""
+        limit = self.config.disk_gb * 2**30
+        for key in list(self.running):
+            used = await self.sandbox.disk(*key)
+            if used is None:
+                continue
+            self.used[key] = used
+            if used <= limit:
+                self.over.pop(key, None)
+                continue
+            first = key not in self.over
+            since = self.over.setdefault(key, time.monotonic())
+            shells = [s for s in self.sessions(key[0]) if s.box == key[1]]
+            for shell in shells:
+                if used > limit * 1.5 or time.monotonic() - since >= 300:
+                    await self.close(key[0], shell.id)
+                elif first:
+                    shell.publish(f"\r\n{_FULL} within 5 minutes.\r\n".encode())
+
+    def watch_disk(self) -> None:
+        async def loop() -> None:
+            while True:
+                await asyncio.sleep(30)
+                try:
+                    await self.check_disk()
+                except Exception:
+                    logging.getLogger(__name__).exception("disk check failed")
+
+        self._guard = asyncio.get_running_loop().create_task(loop())
+
     async def shutdown(self) -> None:
-        for shell in list(self.shells.values()):
-            await self.close(shell.owner, shell.id)
+        """Let go without ending anything: sandboxes and their sessions keep running."""
+        if self._guard:
+            self._guard.cancel()
+        while self.shells:
+            _, shell = self.shells.popitem()
+            shell.release()
+            if shell.process.returncode is None:
+                shell.process.kill()
+            await shell.process.wait()
 
 
 async def _capped(stream: asyncio.StreamReader | None, limit: int) -> tuple[str, bool]:
@@ -339,6 +548,8 @@ class CellRunner:
             flags = ["--eval", "--strict"] if request.mode is EvalMode.EVAL else []
             flags += ["--json"] if request.json_output and flags else []
             command = ["nix-instantiate", *flags, "-E", request.code]
+        if (self.owner, "main") in self.service.over:
+            return Execution(self.name, "", "", _FULL, 1, 0.0, False, False)
         await self.service.enter(self.owner, "main")
         process, started = None, time.monotonic()
         try:

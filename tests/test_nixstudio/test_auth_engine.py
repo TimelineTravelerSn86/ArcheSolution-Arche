@@ -46,6 +46,7 @@ def test_the_module_declares_what_it_provides_needs_and_may_use():
         "NotebooksProtocol",
         "TerminalProtocol",
         "TelemetryProtocol",
+        "WorkspaceProtocol",
     }
     assert AuthApi.sections == ((AuthConfig, AuthSettings),)
 
