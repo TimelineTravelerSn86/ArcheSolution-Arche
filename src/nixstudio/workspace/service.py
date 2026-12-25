@@ -138,6 +138,12 @@ class DockerSandbox:
             code, out = await self._docker(*(self.run_args(owner, box) if code else ["start", n]))
             if code:
                 raise LimitError(out[-500:])
+        # Docker answers names on our own network at 127.0.0.11, which gVisor cannot reach,
+        # and --dns does not change what the sandbox is told. Docker rewrites the file on start.
+        line = 'echo "nameserver $1" > /etc/resolv.conf'
+        code, out = await self._docker("exec", n, "sh", "-c", line, "sh", self.config.dns)
+        if code:
+            raise LimitError(out[-500:])
 
     def exec_argv(self, owner: str, box: str, *flags: str) -> list[str]:
         return ["docker", "exec", *flags, "-w", "/root", self.name(owner, box)]

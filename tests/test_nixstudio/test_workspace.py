@@ -176,3 +176,16 @@ def test_sandboxes_get_their_own_network():
     asyncio.run(sandbox.network())
     assert "com.docker.network.bridge.enable_icc=false" in calls[1]
     assert {"nixws", "--dns"} <= set(sandbox.run_args("u1"))
+
+
+def test_a_started_sandbox_is_given_a_resolver_it_can_reach():
+    sandbox, calls = DockerSandbox(), []
+
+    async def docker(*args):
+        calls.append(args)
+        return 0, "true"
+
+    sandbox._docker = docker
+    asyncio.run(sandbox.start("u1", "main"))
+    assert calls[-1][0] == "exec" and calls[-1][-1] == "1.1.1.1"
+    assert "/etc/resolv.conf" in calls[-1][4]
