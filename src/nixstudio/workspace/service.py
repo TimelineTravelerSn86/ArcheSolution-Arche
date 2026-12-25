@@ -55,15 +55,35 @@ class DockerSandbox:
         out, _ = await p.communicate()
         return p.returncode or 0, out.decode(errors="replace").strip()
 
-    def run_args(self, owner: str, box: str = "main") -> list[str]:
+    def limits(self, size: str) -> tuple[str, str]:
+        """Memory and CPUs of a sandbox size; "standard" is what the settings say."""
+        standard = (self.config.memory, self.config.cpus)
+        return {"small": ("1g", "1"), "standard": standard, "large": ("4g", "4")}[size]
+
+    async def create(self, owner: str, box: str, size: str) -> None:
+        """Make a sandbox of this size, or change the size of an existing one."""
+        n = self.name(owner, box)
+        memory, cpus = self.limits(size)
+        missing, _ = await self._docker("container", "inspect", n)
+        if missing:
+            args = ["create", *self.run_args(owner, box, size)[2:]]  # without "run -d"
+        else:
+            swap = f"{int(memory[:-1]) * 2}{memory[-1]}"
+            args = ["update", "--memory", memory, "--memory-swap", swap, "--cpus", cpus, n]
+        code, out = await self._docker(*args)
+        if code:
+            raise LimitError(out[-500:])
+
+    def run_args(self, owner: str, box: str = "main", size: str = "standard") -> list[str]:
         n, c = self.name(owner, box), self.config
+        memory, cpus = self.limits(size)
         wanted = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL")
         caps = [a for cap in wanted for a in ("--cap-add", cap)]
         nix = "experimental-features = nix-command flakes\nsandbox = false\nfilter-syscalls = false"
         return [
             *("run", "-d", "--init", "--name", n, "--runtime", c.runtime, "--network", c.network),
             *("--cap-drop", "ALL", *caps, "--security-opt", "no-new-privileges"),
-            *("--memory", c.memory, "--cpus", c.cpus, "--pids-limit", "512"),
+            *("--memory", memory, "--cpus", cpus, "--pids-limit", "512"),
             *("-v", f"{n}-nix:/nix", "-v", f"{n}-home:/root", "-w", "/root"),
             *("-e", f"NIX_CONFIG={nix}", c.image, "sleep", "infinity"),
         ]
@@ -217,16 +237,13 @@ class WorkspaceService:
     async def boxes(self, owner: str) -> list[str]:
         return sorted({"main", *await self.sandbox.boxes(owner)})
 
-    async def create(self, owner: str, box: str) -> None:
+    async def create(self, owner: str, box: str, size: str = "standard") -> None:
         if not _NAME.fullmatch(box):
             raise LimitError("use 1-24 lowercase letters, digits or hyphens")
         existing = await self.boxes(owner)
-        if box in existing:
-            return
-        if len(existing) >= self.config.max_sandboxes:
+        if box not in existing and len(existing) >= self.config.max_sandboxes:
             raise LimitError(f"you can have {self.config.max_sandboxes} sandboxes")
-        await self.enter(owner, box)
-        await self.leave(owner, box)
+        await self.sandbox.create(owner, box, size)
 
     async def delete(self, owner: str, box: str) -> None:
         if box not in await self.boxes(owner):

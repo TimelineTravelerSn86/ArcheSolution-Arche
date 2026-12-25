@@ -20,6 +20,9 @@ class LocalShell:
     def exec_argv(self, owner, box, *flags):
         return []
 
+    async def create(self, owner, box, size):
+        self.made.add(box)
+
     async def start(self, owner, box):
         self.made.add(box)
 
@@ -83,6 +86,8 @@ def test_sandboxes_and_sessions(monkeypatch):
         assert api.post(f"{url}/sandboxes", json={"sandbox": "lab"}).status_code == 201
         assert api.post(f"{url}/sandboxes", json={"sandbox": "../x"}).status_code == 409
         assert api.get(f"{url}/sandboxes").json() == ["lab", "main"]
+        huge = {"sandbox": "lab", "size": "huge"}
+        assert api.post(f"{url}/sandboxes", json=huge).status_code == 422
         one = api.post(f"{url}/sessions", json={"sandbox": "lab"}).json()
         two = api.post(f"{url}/sessions", json={}).json()
         assert [s["id"] for s in api.get(f"{url}/sessions").json()] == [one["id"], two["id"]]
@@ -121,3 +126,17 @@ def test_erasing_an_owner_removes_their_sandboxes():
         return await service.purge("u1")
 
     assert asyncio.run(go()) == 1 and not sandbox.made
+
+
+def test_a_size_is_set_on_a_new_sandbox_and_changed_on_an_old_one():
+    sandbox, calls, missing = DockerSandbox(), [], [1, 0]
+
+    async def docker(*args):
+        calls.append(args)
+        return (missing.pop(0) if args[0] == "container" else 0), ""
+
+    sandbox._docker = docker
+    asyncio.run(sandbox.create("u1", "lab", "large"))
+    asyncio.run(sandbox.create("u1", "lab", "small"))
+    assert calls[1][0] == "create" and "4g" in calls[1] and "-d" not in calls[1]
+    assert calls[3][:3] == ("update", "--memory", "1g")

@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import json
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
@@ -33,6 +33,10 @@ class Target(BaseModel):
     sandbox: str = "main"
 
 
+class NewSandbox(Target):
+    size: Literal["small", "standard", "large"] = "standard"
+
+
 @contextlib.contextmanager
 def answers() -> Iterator[None]:
     try:
@@ -54,9 +58,9 @@ async def list_sandboxes(owner: Owner, workspaces: Service) -> list[str]:
 
 
 @router.post("/workspace/sandboxes", status_code=201, openapi_extra=RUNS_CODE)
-async def create_sandbox(body: Target, owner: Owner, workspaces: Service) -> Target:
+async def create_sandbox(body: NewSandbox, owner: Owner, workspaces: Service) -> NewSandbox:
     with answers():
-        await workspaces.create(owner, body.sandbox)
+        await workspaces.create(owner, body.sandbox, body.size)
     return body
 
 
