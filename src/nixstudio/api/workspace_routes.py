@@ -1,83 +1,105 @@
-"""Terminal routes: a one-time ticket, then a PTY over a WebSocket."""
+"""Sandboxes, sessions and statistics, and the socket that shows one session."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
 import json
-import os
-import pty
-import struct
-import sys
-import termios
+from collections.abc import Iterator
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel
 
 from arche.hosts.fastapi import Provide
 from nixstudio.api.deps import RUNS_CODE, CurrentUser
 from nixstudio.auth import AuthProtocol
-from nixstudio.workspace import WorkspaceProtocol
+from nixstudio.workspace import LimitError, WorkspaceProtocol
 
 router = APIRouter(tags=["workspace"])
 Service = Annotated[WorkspaceProtocol, Provide(WorkspaceProtocol)]
 
-# Runs in the child once the PTY is its stdio; uvloop calls preexec_fn before that.
-_LOGIN = "import os, sys; os.login_tty(0); os.execvp(sys.argv[1], sys.argv[1:])"
+
+def member(principal: CurrentUser, workspaces: Service) -> str:
+    if not workspaces.allows(principal.user.kind.value):
+        raise HTTPException(403, "sign in with Google or GitHub to use a workspace")
+    return principal.owner
+
+
+Owner = Annotated[str, Depends(member)]
+
+
+class Target(BaseModel):
+    sandbox: str = "main"
+
+
+@contextlib.contextmanager
+def answers() -> Iterator[None]:
+    try:
+        yield
+    except KeyError:
+        raise HTTPException(404, "no such sandbox or session") from None
+    except LimitError as error:
+        raise HTTPException(409, str(error)) from None
 
 
 @router.post("/workspace/tickets", status_code=201, openapi_extra=RUNS_CODE)
-async def create_ticket(principal: CurrentUser, workspaces: Service) -> dict[str, str]:
-    if not workspaces.allows(principal.user.kind.value):
-        raise HTTPException(403, "sign in with Google or GitHub to use a workspace")
-    return {"ticket": workspaces.ticket(principal.owner)}
+async def create_ticket(owner: Owner, workspaces: Service) -> dict[str, str]:
+    return {"ticket": workspaces.ticket(owner)}
 
 
-def _write(fd: int, data: bytes) -> None:
-    while data:
-        data = data[os.write(fd, data) :]
+@router.get("/workspace/sandboxes")
+async def list_sandboxes(owner: Owner, workspaces: Service) -> list[str]:
+    return await workspaces.boxes(owner)
 
 
-async def _output(fd: int, ws: WebSocket) -> None:
-    loop = asyncio.get_running_loop()
-    while True:
-        ready = loop.create_future()
-        loop.add_reader(fd, lambda f=ready: f.done() or f.set_result(None))
-        try:
-            await ready
-        finally:
-            loop.remove_reader(fd)
-        try:
-            data = os.read(fd, 65536)
-        except OSError:  # the shell has exited
-            return
-        if not data:
-            return
-        await ws.send_bytes(data)
+@router.post("/workspace/sandboxes", status_code=201, openapi_extra=RUNS_CODE)
+async def create_sandbox(body: Target, owner: Owner, workspaces: Service) -> Target:
+    with answers():
+        await workspaces.create(owner, body.sandbox)
+    return body
 
 
-async def _input(fd: int, ws: WebSocket, idle: int) -> None:
-    while True:
-        msg = json.loads(await asyncio.wait_for(ws.receive_text(), idle))
-        if msg["type"] == "input":
-            await asyncio.to_thread(_write, fd, str(msg["data"])[:65536].encode())
-        elif msg["type"] == "resize":
-            size = (max(1, min(int(msg[k]), 500)) for k in ("rows", "cols"))
-            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
+@router.delete("/workspace/sandboxes/{name}", status_code=204, openapi_extra=RUNS_CODE)
+async def delete_sandbox(name: str, owner: Owner, workspaces: Service) -> None:
+    with answers():
+        await workspaces.delete(owner, name)
+
+
+@router.get("/workspace/sessions")
+async def list_sessions(owner: Owner, workspaces: Service) -> list[dict[str, str]]:
+    return [{"id": s.id, "sandbox": s.box} for s in workspaces.sessions(owner)]
+
+
+@router.post("/workspace/sessions", status_code=201, openapi_extra=RUNS_CODE)
+async def open_session(body: Target, owner: Owner, workspaces: Service) -> dict[str, str]:
+    with answers():
+        shell = await workspaces.open(owner, body.sandbox)
+    return {"id": shell.id, "sandbox": shell.box}
+
+
+@router.delete("/workspace/sessions/{sid}", status_code=204, openapi_extra=RUNS_CODE)
+async def close_session(sid: str, owner: Owner, workspaces: Service) -> None:
+    with answers():
+        await workspaces.close(owner, sid)
+
+
+@router.get("/workspace/stats")
+async def stats(owner: Owner, workspaces: Service) -> list[dict[str, str]]:
+    return await workspaces.stats(owner)
 
 
 @router.websocket("/workspace/terminal")
 async def terminal(ws: WebSocket) -> None:
+    """Show a session. Leaving only detaches: the shell and its commands keep running."""
+    workspaces: WorkspaceProtocol = ws.app.state.arche.get(WorkspaceProtocol)
     auth = ws.app.state.arche.get_optional(AuthProtocol)
-    workspaces = ws.app.state.arche.get(WorkspaceProtocol)
     try:
         if auth is not None:
             auth.check_origin("POST", ws.headers.get("origin"))
         await ws.accept()
-        owner = workspaces.redeem(
-            json.loads(await asyncio.wait_for(ws.receive_text(), 10))["ticket"]
-        )
+        hello = json.loads(await asyncio.wait_for(ws.receive_text(), 10))
+        owner = workspaces.redeem(hello["ticket"])
     except Exception:
         await ws.close(1008)
         return
@@ -85,34 +107,42 @@ async def terminal(ws: WebSocket) -> None:
         await ws.close(1008)
         return
     try:
-        argv = await workspaces.enter(owner)
-    except (RuntimeError, OSError) as error:
-        await ws.send_bytes(f"Could not start your workspace: {error}\r\n".encode())
+        mine = workspaces.sessions(owner)
+        if hello.get("session"):
+            shell = workspaces.get(owner, str(hello["session"]))
+        else:
+            shell = mine[-1] if mine else await workspaces.open(owner, "main")
+    except (KeyError, RuntimeError, OSError) as error:
+        message = f"Could not open the session: {error}\n".replace("\n", "\r\n")
+        await ws.send_bytes(message.encode())
         await ws.close(1011)
         return
-    master, slave = pty.openpty()
-    process, tasks = None, []
+
+    queue: asyncio.Queue[bytes] = asyncio.Queue(256)
+    history = bytes(shell.history)
+    shell.viewers.add(queue)  # no await since the snapshot: nothing is lost or repeated
+
+    async def output() -> None:
+        if history:
+            await ws.send_bytes(history)
+        while data := await queue.get():
+            await ws.send_bytes(data)
+
+    async def keys() -> None:
+        while True:
+            msg = json.loads(await ws.receive_text())
+            if msg["type"] == "input":
+                await shell.write(str(msg["data"])[:65536].encode())
+            elif msg["type"] == "resize":
+                shell.resize(int(msg["rows"]), int(msg["cols"]))
+
+    tasks = [asyncio.create_task(output()), asyncio.create_task(keys())]
     try:
-        process = await asyncio.create_subprocess_exec(
-            sys.executable, "-c", _LOGIN, *argv, stdin=slave, stdout=slave, stderr=slave
-        )
-        os.close(slave)
-        slave = -1
-        tasks = [
-            asyncio.create_task(_output(master, ws)),
-            asyncio.create_task(_input(master, ws, workspaces.config.idle)),
-        ]
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:
+        shell.viewers.discard(queue)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        if process and process.returncode is None:
-            process.kill()
-            await process.wait()
-        for fd in (master, slave):
-            if fd >= 0:
-                os.close(fd)
-        await workspaces.leave(owner)
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await ws.close()

@@ -238,7 +238,7 @@ class RunnerService:
 
     def _choose(self, request: RunRequest) -> Runner:
         """Real or simulated, from ``runner_mode`` (read now, so changes apply to the next cell)."""
-        bound = self.workspace.bind() if self.workspace else None
+        bound: Runner | None = self.workspace.bind() if self.workspace else None
         if bound is not None:
             return bound
         mode = self._config.mode

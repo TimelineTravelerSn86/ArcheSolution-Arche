@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import cast
+from typing import Any, cast
 
 from arche.core import Connector, Health, ModuleSpec, SettingsSwitch
 from arche.logging.protocols import LoggerProtocol
@@ -57,7 +57,7 @@ class RunnerApi(Connector):
         self._pool: PoolProtocol | None = None
         self._telemetry: TelemetryProtocol | None = None
         self._service: RunnerService | None = None
-        self._workspace: WorkspaceProtocol | None = None
+        self._workspace: Any = None
 
     @property
     def service(self) -> RunnerService:

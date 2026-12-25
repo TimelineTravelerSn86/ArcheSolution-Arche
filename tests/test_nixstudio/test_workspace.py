@@ -1,4 +1,4 @@
-import contextlib
+import time
 
 from fastapi.testclient import TestClient
 
@@ -9,41 +9,77 @@ from nixstudio.workspace import DockerSandbox, WorkspaceApi
 class LocalShell:
     """Test double: plain local processes, so everything but Docker is exercised."""
 
+    def __init__(self):
+        self.made = set()
+
     def available(self):
         return True
 
-    def exec_argv(self, owner):
+    def exec_argv(self, owner, box, *flags):
         return []
 
-    async def start(self, owner):
-        return ["bash", "--norc"]
+    async def start(self, owner, box):
+        self.made.add(box)
 
-    async def stop(self, owner):
+    async def stop(self, owner, box):
         pass
+
+    async def remove(self, owner, box):
+        self.made.discard(box)
+
+    async def boxes(self, owner):
+        return list(self.made)
+
+    async def stats(self, owner):
+        return [{"sandbox": "main", "cpu": "0%"}]
 
 
 def client(monkeypatch, allow="builtin"):
     monkeypatch.setenv("ARCHE_AUTH_MODE", "open")
     monkeypatch.setenv("ARCHE_WORKSPACE_ALLOW", allow)
     app = create_app(build_engine(workspace=WorkspaceApi(sandbox=LocalShell())))
-    return TestClient(app, backend_options={"use_uvloop": True})
+    return TestClient(app, backend_options={"use_uvloop": True})  # as uvicorn runs it
 
 
-def test_terminal_and_cells_share_one_workspace(monkeypatch, tmp_path):
+def attach(api, ws, **extra):
+    ws.send_json({"ticket": api.post("/api/workspace/tickets").json()["ticket"], **extra})
+
+
+def read_until(ws, text):
+    seen = b""
+    while text not in seen:
+        seen += ws.receive_bytes()
+    return seen
+
+
+def test_a_command_keeps_running_after_you_leave(monkeypatch):
     with client(monkeypatch) as api:
-        ticket = api.post("/api/workspace/tickets").json()["ticket"]
         with api.websocket_connect("/api/workspace/terminal") as ws:
-            ws.send_json({"ticket": ticket})
-            ws.send_json({"type": "input", "data": f"echo hi > {tmp_path}/f; echo $((6*7))ok\n"})
-            seen = b""
-            while b"42ok" not in seen:
-                seen += ws.receive_bytes()
-            cell = api.post("/api/run", json={"kind": "bash", "code": f"cat {tmp_path}/f"}).json()
-            ws.send_json({"type": "input", "data": "exit\n"})
-            with contextlib.suppress(Exception):
-                while True:
-                    ws.receive_bytes()
+            attach(api, ws)
+            ws.send_json({"type": "input", "data": "sleep 1; echo $((6*7))later\n"})
+            read_until(ws, b"later")  # the typed line is echoed
+        time.sleep(1.5)
+        with api.websocket_connect("/api/workspace/terminal") as ws:
+            attach(api, ws)
+            read_until(ws, b"42later")
+        assert len(api.get("/api/workspace/sessions").json()) == 1
+        cell = api.post("/api/run", json={"kind": "bash", "code": "echo hi"}).json()
         assert cell["runner"] == "workspace" and cell["stdout"] == "hi\n", cell
+
+
+def test_sandboxes_and_sessions(monkeypatch):
+    with client(monkeypatch) as api:
+        url = "/api/workspace"
+        assert api.post(f"{url}/sandboxes", json={"sandbox": "lab"}).status_code == 201
+        assert api.post(f"{url}/sandboxes", json={"sandbox": "../x"}).status_code == 409
+        assert api.get(f"{url}/sandboxes").json() == ["lab", "main"]
+        one = api.post(f"{url}/sessions", json={"sandbox": "lab"}).json()
+        two = api.post(f"{url}/sessions", json={}).json()
+        assert [s["id"] for s in api.get(f"{url}/sessions").json()] == [one["id"], two["id"]]
+        assert api.delete(f"{url}/sessions/{one['id']}").status_code == 204
+        assert api.delete(f"{url}/sessions/{one['id']}").status_code == 404
+        assert api.delete(f"{url}/sandboxes/lab").status_code == 204
+        assert api.get(f"{url}/stats").json()[0]["sandbox"] == "main"
 
 
 def test_other_accounts_get_no_ticket(monkeypatch):

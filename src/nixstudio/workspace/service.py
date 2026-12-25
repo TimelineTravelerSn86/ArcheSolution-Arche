@@ -1,35 +1,52 @@
-"""One sandboxed Nix container per user, and the cell runner that uses it."""
+"""Per-user Nix sandboxes, shells that outlive the page, and the cell runner."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import fcntl
 import hashlib
+import json
+import os
+import pty
+import re
 import secrets
 import shutil
+import struct
+import sys
+import termios
 import time
+from collections.abc import Awaitable, Callable, Coroutine
 from contextvars import ContextVar
+from typing import Any
 
-from nixstudio.runner.models import CellKind, EvalMode, Execution
+from nixstudio.runner.models import CellKind, EvalMode, Execution, RunRequest
 from nixstudio.workspace.properties import WorkspaceConfig
 
 #: (owner, account kind) of the request being served; set where sign-in is resolved.
 acting_user: ContextVar[tuple[str, str] | None] = ContextVar("acting_user", default=None)
 
+# Runs in the child once the PTY is its stdio; uvloop calls preexec_fn before that.
+_LOGIN = "import os, sys; os.login_tty(0); os.execvp(sys.argv[1], sys.argv[1:])"
+_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
+
+
+class LimitError(RuntimeError):
+    """A limit was reached, a name is not allowed, or Docker refused."""
+
 
 class DockerSandbox:
     """Secure by default: gVisor, few capabilities, hard limits, own /nix and home volumes."""
 
-    def __init__(self, config=None) -> None:
+    def __init__(self, config: WorkspaceConfig | None = None) -> None:
         self.config = config or WorkspaceConfig(None)
 
     def available(self) -> bool:
         return shutil.which("docker") is not None
 
-    def exec_argv(self, owner: str) -> list[str]:
-        return ["docker", "exec", "-i", "-w", "/root", self.name(owner)]
-
-    def name(self, owner: str) -> str:
-        return "nixws-" + hashlib.sha256(owner.encode()).hexdigest()[:16]
+    def name(self, owner: str, box: str = "main") -> str:
+        base = "nixws-" + hashlib.sha256(owner.encode()).hexdigest()[:16]
+        return base if box == "main" else f"{base}-{box}"
 
     async def _docker(self, *args: str) -> tuple[int, str]:
         p = await asyncio.create_subprocess_exec(
@@ -38,68 +55,132 @@ class DockerSandbox:
         out, _ = await p.communicate()
         return p.returncode or 0, out.decode(errors="replace").strip()
 
-    def run_args(self, owner: str) -> list[str]:
-        n = self.name(owner)
-        caps = [
-            a
-            for c in ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL")
-            for a in ("--cap-add", c)
-        ]
+    def run_args(self, owner: str, box: str = "main") -> list[str]:
+        n, c = self.name(owner, box), self.config
+        wanted = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL")
+        caps = [a for cap in wanted for a in ("--cap-add", cap)]
         nix = "experimental-features = nix-command flakes\nsandbox = false\nfilter-syscalls = false"
         return [
-            "run",
-            "-d",
-            "--init",
-            "--name",
-            n,
-            "--runtime",
-            self.config.runtime,
-            "--network",
-            self.config.network,
-            "--cap-drop",
-            "ALL",
-            *caps,
-            "--security-opt",
-            "no-new-privileges",
-            "--memory",
-            self.config.memory,
-            "--cpus",
-            self.config.cpus,
-            "--pids-limit",
-            "512",
-            "-v",
-            f"{n}-nix:/nix",
-            "-v",
-            f"{n}-home:/root",
-            "-w",
-            "/root",
-            "-e",
-            f"NIX_CONFIG={nix}",
-            self.config.image,
-            "sleep",
-            "infinity",
+            *("run", "-d", "--init", "--name", n, "--runtime", c.runtime, "--network", c.network),
+            *("--cap-drop", "ALL", *caps, "--security-opt", "no-new-privileges"),
+            *("--memory", c.memory, "--cpus", c.cpus, "--pids-limit", "512"),
+            *("-v", f"{n}-nix:/nix", "-v", f"{n}-home:/root", "-w", "/root"),
+            *("-e", f"NIX_CONFIG={nix}", c.image, "sleep", "infinity"),
         ]
 
-    async def start(self, owner: str) -> list[str]:
-        n = self.name(owner)
+    async def start(self, owner: str, box: str) -> None:
+        n = self.name(owner, box)
         code, state = await self._docker("inspect", "-f", "{{.State.Running}}", n)
         if code or state != "true":
-            code, out = await self._docker(*(self.run_args(owner) if code else ["start", n]))
+            code, out = await self._docker(*(self.run_args(owner, box) if code else ["start", n]))
             if code:
-                raise RuntimeError(out[-500:])
-        return ["docker", "exec", "-it", "-e", "TERM=xterm-256color", n, "bash", "-l"]
+                raise LimitError(out[-500:])
 
-    async def stop(self, owner: str) -> None:
-        await self._docker("stop", "-t", "3", self.name(owner))  # files and packages persist
+    def exec_argv(self, owner: str, box: str, *flags: str) -> list[str]:
+        return ["docker", "exec", *flags, "-w", "/root", self.name(owner, box)]
+
+    async def stop(self, owner: str, box: str) -> None:
+        await self._docker("stop", "-t", "3", self.name(owner, box))
+
+    async def remove(self, owner: str, box: str) -> None:
+        n = self.name(owner, box)
+        await self._docker("rm", "-f", n)
+        await self._docker("volume", "rm", "-f", f"{n}-nix", f"{n}-home")
+
+    async def boxes(self, owner: str) -> list[str]:
+        base = self.name(owner)
+        _, out = await self._docker("ps", "-a", "--format", "{{.Names}}")
+        return [n[len(base) + 1 :] for n in out.split() if n.startswith(base + "-")]
+
+    async def stats(self, owner: str) -> list[dict[str, str]]:
+        base = self.name(owner)
+        code, out = await self._docker("stats", "--no-stream", "--format", "{{json .}}")
+        rows = [] if code else [json.loads(line) for line in out.splitlines()]
+        return [
+            {
+                "sandbox": r["Name"][len(base) + 1 :] or "main",
+                "cpu": r["CPUPerc"],
+                "memory": r["MemUsage"],
+                "memory_percent": r["MemPerc"],
+                "processes": r["PIDs"],
+            }
+            for r in rows
+            if r["Name"] == base or r["Name"].startswith(base + "-")
+        ]
+
+
+def _write(fd: int, data: bytes) -> None:
+    while data:
+        data = data[os.write(fd, data) :]
+
+
+class Shell:
+    """One PTY, kept alive with its recent output while nobody is watching."""
+
+    KEEP = 200_000
+
+    def __init__(
+        self,
+        sid: str,
+        owner: str,
+        box: str,
+        fd: int,
+        process: asyncio.subprocess.Process,
+        on_exit: Callable[[Shell], Awaitable[None]],
+    ) -> None:
+        self.id, self.owner, self.box, self.fd, self.process = sid, owner, box, fd, process
+        self.history = bytearray()
+        self.viewers: set[asyncio.Queue[bytes]] = set()
+        self.active = time.monotonic()
+        self._on_exit = on_exit
+        self._exit: asyncio.Future[None] | None = None
+        asyncio.get_running_loop().add_reader(fd, self._read)
+
+    def publish(self, data: bytes) -> None:
+        for queue in self.viewers:
+            if queue.full():  # a slow viewer loses old output rather than filling memory
+                queue.get_nowait()
+            queue.put_nowait(data)
+
+    def _read(self) -> None:
+        try:
+            data = os.read(self.fd, 65536)
+        except OSError:
+            data = b""
+        if data:
+            self.active = time.monotonic()
+            self.history += data
+            del self.history[: -self.KEEP]
+            self.publish(data)
+        else:
+            asyncio.get_running_loop().remove_reader(self.fd)
+            self._exit = asyncio.ensure_future(self._on_exit(self))
+
+    async def write(self, data: bytes) -> None:
+        await asyncio.to_thread(_write, self.fd, data)
+
+    def resize(self, rows: int, cols: int) -> None:
+        size = struct.pack("HHHH", max(1, min(rows, 500)), max(1, min(cols, 500)), 0, 0)
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, size)
+
+    def release(self) -> None:
+        asyncio.get_running_loop().remove_reader(self.fd)
+        with contextlib.suppress(OSError):
+            os.close(self.fd)
 
 
 class WorkspaceService:
-    def __init__(self, config, sandbox=None) -> None:
+    def __init__(self, config: WorkspaceConfig, sandbox: Any = None) -> None:
         self.config = config
         self.sandbox = sandbox or DockerSandbox(config)
         self.tickets: dict[str, tuple[str, float]] = {}
-        self.open: dict[str, int] = {}
+        self.shells: dict[str, Shell] = {}
+        self.running: dict[tuple[str, str], int] = {}
         self.lock = asyncio.Lock()
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    def allows(self, kind: str) -> bool:
+        return kind in self.config.allow.split(",")
 
     def ticket(self, owner: str) -> str:
         now = time.monotonic()
@@ -112,69 +193,158 @@ class WorkspaceService:
         owner, expires = self.tickets.pop(key, ("", 0.0))
         return owner if expires > time.monotonic() else None
 
-    async def enter(self, owner: str) -> list[str]:
-        async with self.lock:
-            if self.open.get(owner, 0) >= 3:
-                raise RuntimeError("you already have 3 terminals open")
-            if owner not in self.open and len(self.open) >= self.config.max_active:
-                raise RuntimeError("the server is full, try again later")
-            argv = await self.sandbox.start(owner)
-            self.open[owner] = self.open.get(owner, 0) + 1
-            return argv
-
-    async def leave(self, owner: str) -> None:
-        async with self.lock:
-            self.open[owner] -= 1
-            if not self.open[owner]:
-                del self.open[owner]
-                await self.sandbox.stop(owner)
-
-    def allows(self, kind: str) -> bool:
-        return kind in self.config.allow.split(",")
-
     def bind(self) -> CellRunner | None:
         who = acting_user.get()
         if who and self.allows(who[1]) and self.sandbox.available():
             return CellRunner(self, who[0])
         return None
 
+    async def enter(self, owner: str, box: str) -> None:
+        async with self.lock:
+            key = (owner, box)
+            if key not in self.running and len(self.running) >= self.config.max_active:
+                raise LimitError("the server is full, try again later")
+            await self.sandbox.start(owner, box)
+            self.running[key] = self.running.get(key, 0) + 1
 
-async def _capped(stream, limit: int) -> tuple[str, bool]:
+    async def leave(self, owner: str, box: str) -> None:
+        async with self.lock:
+            self.running[owner, box] -= 1
+            if not self.running[owner, box]:
+                del self.running[owner, box]
+                await self.sandbox.stop(owner, box)  # files and packages persist
+
+    async def boxes(self, owner: str) -> list[str]:
+        return sorted({"main", *await self.sandbox.boxes(owner)})
+
+    async def create(self, owner: str, box: str) -> None:
+        if not _NAME.fullmatch(box):
+            raise LimitError("use 1-24 lowercase letters, digits or hyphens")
+        existing = await self.boxes(owner)
+        if box in existing:
+            return
+        if len(existing) >= self.config.max_sandboxes:
+            raise LimitError(f"you can have {self.config.max_sandboxes} sandboxes")
+        await self.enter(owner, box)
+        await self.leave(owner, box)
+
+    async def delete(self, owner: str, box: str) -> None:
+        if box not in await self.boxes(owner):
+            raise KeyError(box)
+        for shell in [s for s in self.sessions(owner) if s.box == box]:
+            await self.close(owner, shell.id)
+        await self.sandbox.remove(owner, box)
+
+    def sessions(self, owner: str) -> list[Shell]:
+        return [s for s in self.shells.values() if s.owner == owner]
+
+    def get(self, owner: str, sid: str) -> Shell:
+        shell = self.shells.get(sid)
+        if shell is None or shell.owner != owner:
+            raise KeyError(sid)
+        return shell
+
+    async def open(self, owner: str, box: str) -> Shell:
+        if box not in await self.boxes(owner):
+            raise KeyError(box)
+        if len(self.sessions(owner)) >= self.config.max_sessions:
+            raise LimitError(f"you can have {self.config.max_sessions} sessions")
+        await self.enter(owner, box)
+        sid = "nixws-" + secrets.token_hex(8)
+        argv = self.sandbox.exec_argv(owner, box, "-it", "-e", "TERM=xterm-256color")
+        argv += ["bash", "-c", f"echo $$ > /tmp/{sid}; exec bash -l"]
+        master, slave = pty.openpty()
+        try:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-c", _LOGIN, *argv, stdin=slave, stdout=slave, stderr=slave
+            )
+        except BaseException:
+            os.close(master)
+            await self.leave(owner, box)
+            raise
+        finally:
+            os.close(slave)
+        shell = self.shells[sid] = Shell(sid, owner, box, master, process, self._drop)
+        self._watch(shell)
+        return shell
+
+    async def _drop(self, shell: Shell) -> None:
+        if self.shells.pop(shell.id, None) is None:
+            return
+        shell.publish(b"")
+        shell.release()
+        if shell.process.returncode is None:
+            shell.process.kill()
+        await shell.process.wait()
+        await self.leave(shell.owner, shell.box)
+
+    async def close(self, owner: str, sid: str) -> None:
+        shell = self.get(owner, sid)
+        # killing the docker client would leave the shell running inside, so signal it there
+        kill = f'kill -HUP "$(cat /tmp/{sid})"; rm -f /tmp/{sid}'
+        argv = [*self.sandbox.exec_argv(owner, shell.box), "bash", "-c", kill]
+        await (await asyncio.create_subprocess_exec(*argv)).wait()
+        await self._drop(shell)
+
+    def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
+        task = asyncio.get_running_loop().create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _watch(self, shell: Shell) -> None:
+        """Close a shell that has had no viewer and no output for the idle time."""
+
+        def check() -> None:
+            if shell.id not in self.shells:
+                return
+            if not shell.viewers and time.monotonic() - shell.active >= self.config.idle:
+                self._spawn(self.close(shell.owner, shell.id))
+            else:
+                asyncio.get_running_loop().call_later(60, check)
+
+        asyncio.get_running_loop().call_later(60, check)
+
+    async def stats(self, owner: str) -> list[dict[str, str]]:
+        rows: list[dict[str, str]] = await self.sandbox.stats(owner)
+        return rows
+
+    async def shutdown(self) -> None:
+        for shell in list(self.shells.values()):
+            await self.close(shell.owner, shell.id)
+
+
+async def _capped(stream: asyncio.StreamReader | None, limit: int) -> tuple[str, bool]:
     kept, cut = bytearray(), False
-    while chunk := await stream.read(65536):
+    while stream and (chunk := await stream.read(65536)):
         cut = cut or len(kept) + len(chunk) > limit
         kept += chunk[: max(0, limit - len(kept))]
     return kept.decode(errors="replace"), cut
 
 
 class CellRunner:
-    """A ``Runner`` that executes a notebook cell in its owner's workspace."""
+    """A ``Runner`` that executes a notebook cell in its owner's main sandbox."""
 
     name = "workspace"
 
     def __init__(self, service: WorkspaceService, owner: str) -> None:
         self.service, self.owner = service, owner
 
-    def available(self, kind) -> bool:
+    def available(self, kind: CellKind) -> bool:
         return True
 
-    async def run(self, request, limits) -> Execution:
+    async def run(self, request: RunRequest, limits: Any) -> Execution:
         if request.kind is CellKind.BASH:
             command = ["bash", "-lc", request.code]
         else:
             flags = ["--eval", "--strict"] if request.mode is EvalMode.EVAL else []
             flags += ["--json"] if request.json_output and flags else []
             command = ["nix-instantiate", *flags, "-E", request.code]
-        await self.service.enter(self.owner)
+        await self.service.enter(self.owner, "main")
         process, started = None, time.monotonic()
         try:
             process = await asyncio.create_subprocess_exec(
-                *self.service.sandbox.exec_argv(self.owner),
-                "timeout",
-                "-s",
-                "KILL",
-                str(limits.timeout),
-                *command,
+                *self.service.sandbox.exec_argv(self.owner, "main", "-i"),
+                *("timeout", "-s", "KILL", str(limits.timeout), *command),
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
@@ -185,17 +355,12 @@ class CellRunner:
             )
             code = await process.wait()
             spent = time.monotonic() - started
+            timed_out = code in (137, -9) and spent >= limits.timeout
             return Execution(
-                self.name,
-                " ".join(command[:-1]),
-                out[0],
-                err[0],
-                code,
-                spent * 1000,
-                code in (137, -9) and spent >= limits.timeout,
-                out[1] or err[1],
+                *(self.name, " ".join(command[:-1]), out[0], err[0], code),
+                *(spent * 1000, timed_out, out[1] or err[1]),
             )
         finally:
             if process and process.returncode is None:
                 process.kill()
-            await self.service.leave(self.owner)
+            await self.service.leave(self.owner, "main")
