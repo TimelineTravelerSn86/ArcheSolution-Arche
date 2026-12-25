@@ -28,6 +28,7 @@ from nixstudio.api.limits import RULES
 from nixstudio.api.notebook_routes import router as notebook_router
 from nixstudio.api.routes import router
 from nixstudio.api.terminal_routes import router as terminal_router
+from nixstudio.api.workspace_routes import router as workspace_router
 from nixstudio.auth import AuthApi, AuthProtocol
 from nixstudio.catalog import CatalogApi, curated_scripts
 from nixstudio.closure import ClosureApi
@@ -36,6 +37,7 @@ from nixstudio.nix import NixApi
 from nixstudio.notebooks import NotebooksApi
 from nixstudio.runner import RunnerApi
 from nixstudio.terminal import TerminalApi
+from nixstudio.workspace import WorkspaceApi
 
 #: Every route lives under this path. Sign-in providers are told to return to
 #: ``<auth_public_url>/api/auth/callback/<provider>`` (see ``nixstudio.auth.CALLBACK_PATH``).
@@ -53,6 +55,7 @@ def build_engine(
     diff: DiffApi | None = None,
     catalog: CatalogApi | None = None,
     terminal: TerminalApi | None = None,
+    workspace: WorkspaceApi | None = None,
     auth: AuthApi | None = None,
     limits: LimitsApi | None = None,
     telemetry: TelemetryApi | None = None,
@@ -76,6 +79,7 @@ def build_engine(
     engine.use(diff or DiffApi())
     engine.use(catalog or CatalogApi())
     engine.use(terminal or TerminalApi())
+    engine.use(workspace or WorkspaceApi())
     engine.use(auth or AuthApi())  # who is asking; erases notebooks and terminals with an account
     return engine
 
@@ -103,4 +107,5 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         terminal_router,
     ):
         app.include_router(protected, prefix=API_PREFIX, dependencies=[authenticated])
+    app.include_router(workspace_router, prefix=API_PREFIX)  # guards itself: ticket, then socket
     return app

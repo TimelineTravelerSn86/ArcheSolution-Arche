@@ -234,8 +234,13 @@ class RunnerService:
             max_file_bytes=config.file_limit_mb * _MIB,
         )
 
+    workspace: Any = None  # the optional WorkspaceProtocol, set by RunnerApi
+
     def _choose(self, request: RunRequest) -> Runner:
         """Real or simulated, from ``runner_mode`` (read now, so changes apply to the next cell)."""
+        bound: Runner | None = self.workspace.bind() if self.workspace else None
+        if bound is not None:
+            return bound
         mode = self._config.mode
         simulated, real = self._adapters[SIMULATED], self._adapters.get(SUBPROCESS)
         real_ok = real is not None and real.available(request.kind)

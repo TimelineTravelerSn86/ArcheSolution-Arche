@@ -28,6 +28,7 @@ from nixstudio.auth import (
     UserKind,
     scope_for_method,
 )
+from nixstudio.workspace import acting_user
 
 #: Kept for code that imported it: the owner of everything while nobody has to sign in.
 DEMO_OWNER = BUILTIN_OWNER
@@ -66,6 +67,12 @@ async def current_principal(request: Request, auth: Auth) -> Principal:
     A request with a bearer token is judged by the token alone (a cookie sent along is
     ignored), and the browser origin check is skipped: it guards against a cookie the browser
     attaches by itself, and a bearer token is never attached that way."""
+    principal = await _resolve(request, auth)
+    acting_user.set((principal.owner, principal.user.kind.value))
+    return principal
+
+
+async def _resolve(request: Request, auth: AuthProtocol) -> Principal:
     secret = bearer_secret(request)
     if secret is None:
         auth.check_origin(request.method, request.headers.get("origin"))
