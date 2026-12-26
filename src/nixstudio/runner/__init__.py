@@ -30,6 +30,7 @@ from nixstudio.runner.models import (
 )
 from nixstudio.runner.properties import RunnerConfig
 from nixstudio.runner.protocols import (
+    HoldingRunner,
     Runner,
     RunnerProtocol,
     RunnerSettings,
@@ -47,6 +48,7 @@ __all__ = [
     "Emit",
     "EvalMode",
     "Execution",
+    "HoldingRunner",
     "Limits",
     "RunEvent",
     "RunFinished",

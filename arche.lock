@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "generation": "xqh9kqv44qpxxfb3h1j6832q4jazkjwd-arche",
+  "generation": "5cbad3bfrjfx2m660bj06wi4ffin6y0j-arche",
   "extensions": {
     "arche.ext.database": {
       "module": "arche.ext.database",
@@ -52,6 +52,7 @@
         "nixstudio.nix.protocols:NixSettings",
         "nixstudio.notebooks.protocols:NotebooksSettings",
         "nixstudio.runner.protocols:RunnerSettings",
+        "nixstudio.scope.protocols:ScopeSettings",
         "nixstudio.terminal.protocols:TerminalSettings",
         "nixstudio.workspace.protocols:WorkspaceSettings"
       ],
@@ -133,19 +134,23 @@
     },
     "nixstudio.notebooks": {
       "module": "nixstudio.notebooks",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "provides": ["nixstudio.notebooks.protocols:NotebooksProtocol"],
       "requires": ["arche.ext.database.protocols:DatabaseProtocol"],
       "optional": [
         "arche.logging.protocols:LoggerProtocol",
         "nixstudio.notebooks.protocols:NotebooksSettings",
-        "nixstudio.runner.protocols:RunnerProtocol"
+        "nixstudio.runner.protocols:RunnerProtocol",
+        "nixstudio.scope.protocols:ScopeProtocol"
       ],
-      "deferred": ["nixstudio.runner.protocols:RunnerProtocol"]
+      "deferred": [
+        "nixstudio.runner.protocols:RunnerProtocol",
+        "nixstudio.scope.protocols:ScopeProtocol"
+      ]
     },
     "nixstudio.runner": {
       "module": "nixstudio.runner",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "provides": ["nixstudio.runner.protocols:RunnerProtocol"],
       "optional": [
         "arche.logging.protocols:LoggerProtocol",
@@ -155,6 +160,12 @@
         "nixstudio.workspace.protocols:WorkspaceProtocol"
       ],
       "deferred": ["arche.pool.protocols:PoolProtocol"]
+    },
+    "nixstudio.scope": {
+      "module": "nixstudio.scope",
+      "version": "0.1.0",
+      "provides": ["nixstudio.scope.protocols:ScopeProtocol"],
+      "optional": ["nixstudio.scope.protocols:ScopeSettings"]
     },
     "nixstudio.terminal": {
       "module": "nixstudio.terminal",
@@ -1161,6 +1172,7 @@
       "runner_bwrap_binary": {"kind": "property", "returns": "str"},
       "runner_concurrency": {"kind": "property", "returns": "int"},
       "runner_cpu_factor": {"kind": "property", "returns": "float"},
+      "runner_fetch_timeout": {"kind": "property", "returns": "float"},
       "runner_file_limit_mb": {"kind": "property", "returns": "int"},
       "runner_max_code_bytes": {"kind": "property", "returns": "int"},
       "runner_max_output_bytes": {"kind": "property", "returns": "int"},
@@ -1168,11 +1180,26 @@
       "runner_memory_limit_mb": {"kind": "property", "returns": "int"},
       "runner_mode": {"kind": "property", "returns": "str"},
       "runner_nix_args": {"kind": "property", "returns": "str"},
+      "runner_nix_cache": {"kind": "property", "returns": "str"},
       "runner_nix_instantiate": {"kind": "property", "returns": "str"},
       "runner_queue_size": {"kind": "property", "returns": "int"},
       "runner_sandbox": {"kind": "property", "returns": "str"},
       "runner_sandbox_network": {"kind": "property", "returns": "bool"},
       "runner_timeout": {"kind": "property", "returns": "float"}
+    },
+    "nixstudio.scope.protocols:ScopeProtocol": {
+      "compose": {
+        "kind": "method",
+        "parameters": [
+          {"name": "sources", "kind": "either", "type": "Sequence[Source]"},
+          {"name": "target", "kind": "either", "type": "int"}
+        ],
+        "returns": "Program"
+      }
+    },
+    "nixstudio.scope.protocols:ScopeSettings": {
+      "scope_enabled": {"kind": "property", "returns": "bool"},
+      "scope_nixpkgs_url": {"kind": "property", "returns": "str"}
     },
     "nixstudio.terminal.protocols:TerminalProtocol": {
       "close": {
@@ -1550,6 +1577,12 @@
       "deferred": true
     },
     {
+      "consumer": "nixstudio.notebooks",
+      "protocol": "nixstudio.scope.protocols:ScopeProtocol",
+      "provider": "nixstudio.scope",
+      "deferred": true
+    },
+    {
       "consumer": "nixstudio.runner",
       "protocol": "arche.logging.protocols:LoggerProtocol",
       "provider": "arche.logging"
@@ -1574,6 +1607,11 @@
       "consumer": "nixstudio.runner",
       "protocol": "nixstudio.workspace.protocols:WorkspaceProtocol",
       "provider": "nixstudio.workspace"
+    },
+    {
+      "consumer": "nixstudio.scope",
+      "protocol": "nixstudio.scope.protocols:ScopeSettings",
+      "provider": "arche.settings"
     },
     {
       "consumer": "nixstudio.terminal",
@@ -1715,6 +1753,7 @@
     "runner_bwrap_binary": {"owner": "nixstudio.runner", "default": "bwrap"},
     "runner_concurrency": {"owner": "nixstudio.runner", "default": 4},
     "runner_cpu_factor": {"owner": "nixstudio.runner", "default": 4.0},
+    "runner_fetch_timeout": {"owner": "nixstudio.runner", "default": 300.0},
     "runner_file_limit_mb": {"owner": "nixstudio.runner", "default": 64},
     "runner_max_code_bytes": {"owner": "nixstudio.runner", "default": 65536},
     "runner_max_output_bytes": {"owner": "nixstudio.runner", "default": 262144},
@@ -1722,11 +1761,17 @@
     "runner_memory_limit_mb": {"owner": "nixstudio.runner", "default": 2048},
     "runner_mode": {"owner": "nixstudio.runner", "default": "auto"},
     "runner_nix_args": {"owner": "nixstudio.runner", "default": "--option restrict-eval true"},
+    "runner_nix_cache": {"owner": "nixstudio.runner", "default": "state/nix-cache"},
     "runner_nix_instantiate": {"owner": "nixstudio.runner", "default": "nix-instantiate"},
     "runner_queue_size": {"owner": "nixstudio.runner", "default": 16},
     "runner_sandbox": {"owner": "nixstudio.runner", "default": "bubblewrap"},
     "runner_sandbox_network": {"owner": "nixstudio.runner", "default": false},
     "runner_timeout": {"owner": "nixstudio.runner", "default": 10.0},
+    "scope_enabled": {"owner": "nixstudio.scope", "default": true},
+    "scope_nixpkgs_url": {
+      "owner": "nixstudio.scope",
+      "default": "https://github.com/NixOS/nixpkgs/archive/{rev}.tar.gz"
+    },
     "telemetry_enabled": {"owner": "arche.telemetry", "default": true},
     "telemetry_max_series": {"owner": "arche.telemetry", "default": 2000},
     "telemetry_metrics_path": {"owner": "arche.telemetry", "default": "/metrics"},

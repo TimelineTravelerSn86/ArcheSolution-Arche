@@ -57,6 +57,7 @@ from nixstudio.notebooks import (  # noqa: E402
     RevisionConflictError,
     UnknownFormatError,
 )
+from nixstudio.scope import ScopeError  # noqa: E402
 from nixstudio.terminal import TerminalError  # noqa: E402
 
 
@@ -108,6 +109,7 @@ def test_the_app_handles_exactly_these_families_of_error():
         CatalogError,
         TerminalError,
         AuthError,
+        ScopeError,
     }
 
 

@@ -48,6 +48,13 @@ def clean_environment(source: Mapping[str, str], home: str) -> dict[str, str]:
     return kept
 
 
+def kept_cache(path: str) -> str:
+    """The folder, made if need be and private to the server, where Nix keeps what it fetched."""
+    folder = os.path.abspath(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    return folder
+
+
 class _Capture:
     """Collects one stream up to ``limit`` bytes, then keeps draining and discarding.
 
@@ -162,6 +169,8 @@ class SubprocessRunner:
         with tempfile.TemporaryDirectory(prefix="nixstudio-run-") as workdir:
             environment = clean_environment(self._environ(), workdir)
             confine.adjust_environment(environment, caps)
+            if request.nixpkgs:  # HOME is thrown away, and with it what Nix had already fetched
+                environment["XDG_CACHE_HOME"] = kept_cache(self._config.nix_cache)
             if confined:
                 assert self._verdict is not None and self._verdict.sandbox is not None
                 argv = self._verdict.sandbox.command(argv, workdir)
@@ -210,7 +219,8 @@ class SubprocessRunner:
         flags: list[str] = []
         if request.mode is EvalMode.EVAL:
             flags = ["--eval", "--strict", *(["--json"] if request.json_output else [])]
-        head = [*flags, *extra]
+        lock = ["-I", f"nixpkgs={request.nixpkgs}"] if request.nixpkgs else []
+        head = [*flags, *extra, *lock]
         command = " ".join([shlex.quote(configured), *map(shlex.quote, head), "--expr", "<code>"])
         return [binary, *head, "--expr", request.code], command
 

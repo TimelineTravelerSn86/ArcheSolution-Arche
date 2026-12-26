@@ -86,7 +86,7 @@ def test_it_joins_the_standard_stack_after_everything_it_uses_and_reserves_its_s
     plan = engine.wire()
     assert plan.order == ("arche.settings", "arche.logging", "arche.pool", "nixstudio.runner")
     keys = {s.key for s in settings_api.settings.specs() if s.key.startswith("runner_")}
-    assert len(keys) == 17 and "runner_mode" in keys and "runner_bash_enabled" in keys
+    assert len(keys) == 19 and "runner_mode" in keys and "runner_bash_enabled" in keys
     assert isinstance(engine.get(RunnerSettings), RunnerSettings)  # a live accessor from settings
     assert engine.get(RunnerProtocol).status().mode == "auto"
 

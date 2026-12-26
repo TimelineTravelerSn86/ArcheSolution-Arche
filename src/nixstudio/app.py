@@ -36,6 +36,7 @@ from nixstudio.diff import DiffApi
 from nixstudio.nix import NixApi
 from nixstudio.notebooks import NotebooksApi
 from nixstudio.runner import RunnerApi
+from nixstudio.scope import ScopeApi
 from nixstudio.terminal import TerminalApi
 from nixstudio.workspace import WorkspaceApi
 
@@ -50,6 +51,7 @@ def build_engine(
     runner: RunnerApi | None = None,
     database: DatabaseApi | None = None,
     notebooks: NotebooksApi | None = None,
+    scope: ScopeApi | None = None,
     nix: NixApi | None = None,
     closure: ClosureApi | None = None,
     diff: DiffApi | None = None,
@@ -73,6 +75,7 @@ def build_engine(
     engine.use(telemetry or TelemetryApi())  # what it is doing: metrics and traces
     # the catalog teaches the simulated runner its examples, so they answer with no Nix installed
     engine.use(runner or RunnerApi(scripts=curated_scripts()))
+    engine.use(scope or ScopeApi())  # what a Nix cell can see: cells above, locked nixpkgs
     engine.use(notebooks or NotebooksApi())
     engine.use(nix or NixApi())
     engine.use(closure or ClosureApi())

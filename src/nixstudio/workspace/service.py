@@ -17,7 +17,7 @@ import struct
 import sys
 import termios
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextvars import ContextVar
 from typing import Any
 
@@ -576,6 +576,15 @@ class CellRunner:
     def available(self, kind: CellKind) -> bool:
         return True
 
+    @contextlib.asynccontextmanager
+    async def held(self) -> AsyncIterator[None]:
+        """Keep the sandbox running between runs; it is stopped when the last one leaves."""
+        await self.service.enter(self.owner, "main")
+        try:
+            yield
+        finally:
+            await self.service.leave(self.owner, "main")
+
     async def run(self, request: RunRequest, limits: Any) -> Execution:
         if request.kind is CellKind.BASH:
             command = ["bash", "-lc", _CELL, "bash", self.state, request.code]
@@ -583,6 +592,7 @@ class CellRunner:
         else:
             flags = ["--eval", "--strict"] if request.mode is EvalMode.EVAL else []
             flags += ["--json"] if request.json_output and flags else []
+            flags += ["-I", f"nixpkgs={request.nixpkgs}"] if request.nixpkgs else []
             command = ["nix-instantiate", *flags, "-E", request.code]
             label = " ".join(command[:-1])
         if (self.owner, "main") in self.service.over:

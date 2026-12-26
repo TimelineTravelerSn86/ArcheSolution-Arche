@@ -7,7 +7,7 @@ This repository contains two deliberately related projects:
   (`docs/arche/principles.md`).
 - **Nix Studio** is the application built on Arche and its end-to-end example: a learning
   workbench with Nix and shell notebooks, dependency-closure analysis, derivation diffs, a
-  curated catalog, a simulated NixOS terminal, and sign-in.
+  curated catalog, per-user Nix workspaces, a simulated NixOS terminal, and sign-in.
 
 Arche is the library; Nix Studio is a separate application layer that exercises the kernel in a
 substantial real-world composition. They share a repository so changes to the kernel can be
@@ -51,8 +51,8 @@ python -m arche impact nixstudio.app:build_engine arche.ext.database   # what su
 ```
 src/arche/       the platform: core (kernel), engine (composition root), logging, settings,
                  pool, ext (database, redis), hosts (ASGI, FastAPI), audit, cli, scaffold
-src/nixstudio/   the application: runner, notebooks, nix, closure, diff, catalog, terminal, auth, api
-docs/            nix-studio/step-1 ... step-12, arche/ (principles), deploy.md
+src/nixstudio/   the application: runner, scope, notebooks, nix, closure, diff, catalog, terminal, workspace, auth, api
+docs/            nix-studio/step-1 ... step-13, arche/ (principles), deploy.md
 examples/        an optional extension (Redis) plugged into the same Engine
 tests/           one directory per package
 ```

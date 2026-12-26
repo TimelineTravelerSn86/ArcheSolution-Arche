@@ -77,6 +77,8 @@ from nixstudio.runner import (
     RunStarted,
     replay,
 )
+from nixstudio.scope.models import Program, Source
+from nixstudio.scope.protocols import ScopeProtocol
 
 _MAX_QUERY_CHARS = 200
 _MAX_QUERY_WORDS = 10
@@ -121,6 +123,7 @@ class NotebookService:
         self._db = database
         self._store = store
         self._runner = runner
+        self._scope: ScopeProtocol | None = None
         self._clock = clock
         self._new_notebook_id = notebook_id
         self._log = DeferredLogger()
@@ -136,6 +139,9 @@ class NotebookService:
 
     def use_runner(self, runner: RunnerProtocol | None) -> None:
         self._runner = runner
+
+    def use_scope(self, scope: ScopeProtocol | None) -> None:
+        self._scope = scope
 
     def _storage(self) -> tuple[DatabaseProtocol, NotebookStore]:
         if self._db is None or self._store is None:
@@ -447,9 +453,10 @@ class NotebookService:
         bash: bool = True,
     ) -> CellRun:
         runner = self._need_runner()
-        cell = await self._runnable_cell(owner, notebook_id, cell_id, bash=bash)
-        execution = await runner.run(self._request(cell, timeout))  # a RunnerError saves nothing
-        return await self._save_run(notebook_id, cell, execution)
+        cell, program = await self._runnable_cell(owner, notebook_id, cell_id, bash=bash)
+        request = self._request(cell, program, timeout)
+        execution = await runner.run(request)  # a RunnerError saves nothing
+        return await self._save_run(notebook_id, cell, self._in_cells(program, execution))
 
     async def stream_cell(
         self,
@@ -461,15 +468,22 @@ class NotebookService:
         bash: bool = True,
     ) -> AsyncGenerator[NotebookEvent]:
         runner = self._need_runner()
-        cell = await self._runnable_cell(owner, notebook_id, cell_id, bash=bash)
-        async with aclosing(self._events_of(runner, self._request(cell, timeout))) as events:
+        cell, program = await self._runnable_cell(owner, notebook_id, cell_id, bash=bash)
+        # messages about a composed program name its lines: hold them until they can be renamed
+        composed = program is not None and bool(program.segments)
+        request = self._request(cell, program, timeout)
+        async with aclosing(self._events_of(runner, request)) as events:
             async for event in events:
                 if isinstance(event, RunStarted):
                     yield CellStarted(cell.id, event.runner)
                 elif isinstance(event, RunOutput):
-                    yield CellOutput(cell.id, event.stream, event.text)
+                    if not (composed and event.stream == "stderr"):
+                        yield CellOutput(cell.id, event.stream, event.text)
                 else:
-                    yield CellFinished(await self._save_run(notebook_id, cell, event.execution))
+                    execution = self._in_cells(program, event.execution)
+                    if composed and execution.stderr:
+                        yield CellOutput(cell.id, "stderr", execution.stderr)
+                    yield CellFinished(await self._save_run(notebook_id, cell, execution))
 
     async def stream_notebook(
         self,
@@ -517,25 +531,56 @@ class NotebookService:
 
     async def _runnable_cell(
         self, owner: str, notebook_id: str, cell_id: str, *, bash: bool = True
-    ) -> Cell:
+    ) -> tuple[Cell, Program | None]:
+        """The cell to run and, for a Nix cell when a scope is connected, its program."""
         _, store = self._storage()
+        scope = self._scope
 
-        def load() -> Cell:
-            self._header(store, owner, notebook_id, None)
-            return self._existing_cell(store, notebook_id, cell_id)
+        def load() -> tuple[Cell, int, tuple[Source, ...]]:
+            db, _ = self._storage()
+            with db.transaction():  # the cell and those above it, as of one moment
+                self._header(store, owner, notebook_id, None)
+                cell = self._existing_cell(store, notebook_id, cell_id)
+                if scope is None or cell.kind is not CellType.NIX:
+                    return cell, 0, ()
+                notebook = store.load(owner, notebook_id)
+                cells = notebook.cells if notebook else ()
+                numbered = tuple(enumerate(cells, start=1))
+                number = next(n for n, other in numbered if other.id == cell_id)
+                return (
+                    cell,
+                    number,
+                    tuple(
+                        Source(n, other.source)
+                        for n, other in numbered
+                        if other.kind is CellType.NIX
+                    ),
+                )
 
-        cell: Cell = await self._io(load)
+        cell, number, sources = await self._io(load)
         if not cell.kind.runnable:
             raise InvalidNotebookError("markdown cells cannot be run")
         if cell.kind is CellType.BASH and not bash:
             raise RunnerDisabledError("bash cells are for signed-in accounts, not demo accounts")
-        return cell
+        program = scope.compose(sources, number) if scope is not None and sources else None
+        return cell, program
 
     @staticmethod
-    def _request(cell: Cell, timeout: float | None) -> RunRequest:
+    def _request(cell: Cell, program: Program | None, timeout: float | None) -> RunRequest:
+        kind = CellKind(cell.kind.value)
+        if program is None:
+            return RunRequest(cell.source, kind, cell.mode, cell.json_output, timeout)
+        mode = EvalMode.EVAL if program.defines else cell.mode  # names cannot be instantiated
         return RunRequest(
-            cell.source, CellKind(cell.kind.value), cell.mode, cell.json_output, timeout
+            program.code, kind, mode, cell.json_output, timeout, nixpkgs=program.nixpkgs
         )
+
+    @staticmethod
+    def _in_cells(program: Program | None, execution: Execution) -> Execution:
+        """The execution, with Nix's line numbers turned back into the cells' own."""
+        if program is None or not program.segments:
+            return execution
+        return replace(execution, stderr=program.relabel(execution.stderr))
 
     @staticmethod
     async def _events_of(runner: RunnerProtocol, request: RunRequest) -> AsyncGenerator[RunEvent]:
