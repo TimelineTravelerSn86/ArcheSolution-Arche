@@ -68,7 +68,8 @@ async def current_principal(request: Request, auth: Auth) -> Principal:
     ignored), and the browser origin check is skipped: it guards against a cookie the browser
     attaches by itself, and a bearer token is never attached that way."""
     principal = await _resolve(request, auth)
-    acting_user.set((principal.owner, principal.user.kind.value))
+    notebook = str(getattr(request, "path_params", {}).get("notebook_id", ""))
+    acting_user.set((principal.owner, principal.user.kind.value, notebook))
     return principal
 
 

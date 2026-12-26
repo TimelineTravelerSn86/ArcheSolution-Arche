@@ -24,8 +24,8 @@ from typing import Any
 from nixstudio.runner.models import CellKind, EvalMode, Execution, RunRequest
 from nixstudio.workspace.properties import WorkspaceConfig
 
-#: (owner, account kind) of the request being served; set where sign-in is resolved.
-acting_user: ContextVar[tuple[str, str] | None] = ContextVar("acting_user", default=None)
+#: (owner, account kind, notebook id) of the request being served; set where sign-in is resolved.
+acting_user: ContextVar[tuple[str, str, str] | None] = ContextVar("acting_user", default=None)
 
 # Runs in the child once the PTY is its stdio; uvloop calls preexec_fn before that.
 _LOGIN = "import os, sys; os.login_tty(0); os.execvp(sys.argv[1], sys.argv[1:])"
@@ -36,10 +36,10 @@ _SESSION = (
     _FIND
     + """
 export PROMPT_COMMAND='history -a'  # save every command at once
-[ -x "$T" ] || [ -n "$NIXWS_NO_INSTALL" ] || {
-    echo 'Preparing your sandbox (first time only)...'
-    nix build nixpkgs#tmux -o "$HOME/.nixws-tmux"
-}
+if [ ! -x "$T" ] && [ -d /tmp/nixws-setup.lock ]; then
+    echo 'Setting up this sandbox (only once). You can close this tab; setup keeps going.'
+    while [ -d /tmp/nixws-setup.lock ]; do printf .; sleep 2; done; echo
+fi
 echo $$ > "/tmp/$1"
 [ -x "$T" ] && exec "$T" -u -L nixws start-server \\; set -g status off \\; \\
     set -g history-limit 10000 \\; set -g default-terminal xterm-256color \\; \\
@@ -48,6 +48,31 @@ echo $$ > "/tmp/$1"
 exec env BASHOPTS=histappend bash -l
 """
 )
+# exits 0 only when tmux is missing and nobody else is already installing it
+_NEEDS_TMUX = (
+    "test -x /root/.nixws-tmux/bin/tmux || command -v tmux >/dev/null && exit 1; "
+    "mkdir /tmp/nixws-setup.lock 2>/dev/null"
+)
+_SETUP = (
+    "nix build nixpkgs#tmux -o /root/.nixws-tmux >/tmp/nixws-setup.log 2>&1; "
+    "rmdir /tmp/nixws-setup.lock"
+)
+_BUSY = _FIND + '[ -d /tmp/nixws-setup.lock ] && echo setup; "$T" -L nixws ls 2>/dev/null; true'
+# Bash cells of one notebook share variables, functions and the current folder, via a file.
+_CELL = """__s="/tmp/nixws-cells-$1.sh"; __code=$2; set --
+__before=$(compgen -v)
+[ -f "$__s" ] && . "$__s" >/dev/null 2>&1
+__save() {
+    { export -p
+      for __v in $(compgen -v); do
+          case $__v in __*) continue ;; esac
+          case $'\\n'$__before$'\\n' in *$'\\n'$__v$'\\n'*) ;; *) declare -p "$__v" ;; esac
+      done
+      declare -f; printf 'cd %q\\n' "$PWD"; } >"$__s" 2>/dev/null
+}
+trap __save EXIT
+eval "$__code"
+"""
 _LIST = _FIND + '"$T" -L nixws list-sessions -F "#{session_name}"'
 _PAST = _FIND + '"$T" -L nixws capture-pane -p -e -S -2000 -E -1 -t "$1"'
 _KILL = (
@@ -157,7 +182,8 @@ class DockerSandbox:
     async def start(self, owner: str, box: str) -> None:
         n = self.name(owner, box)
         code, state = await self._docker("inspect", "-f", "{{.State.Running}}", n)
-        if code or state != "true":
+        stopped = bool(code) or state != "true"
+        if stopped:
             if code:
                 await self.network()
             code, out = await self._docker(*(self.run_args(owner, box) if code else ["start", n]))
@@ -165,10 +191,18 @@ class DockerSandbox:
                 raise LimitError(out[-500:])
         # Docker answers names on our own network at 127.0.0.11, which gVisor cannot reach,
         # and --dns does not change what the sandbox is told. Docker rewrites the file on start.
+        if stopped:  # a lock left by an install that was cut short
+            await self._docker("exec", n, "rmdir", "/tmp/nixws-setup.lock")  # noqa: S108 (in the sandbox)
         line = 'echo "nameserver $1" > /etc/resolv.conf'
         code, out = await self._docker("exec", n, "sh", "-c", line, "sh", self.config.dns)
         if code:
             raise LimitError(out[-500:])
+        await self.setup(owner, box)
+
+    async def setup(self, owner: str, box: str) -> None:
+        n = self.name(owner, box)
+        if not (await self._docker("exec", n, "sh", "-c", _NEEDS_TMUX))[0]:
+            await self._docker("exec", "-d", n, "sh", "-c", _SETUP)
 
     def exec_argv(self, owner: str, box: str, *flags: str) -> list[str]:
         return ["docker", "exec", *flags, "-w", "/root", self.name(owner, box)]
@@ -295,7 +329,7 @@ class WorkspaceService:
     def bind(self) -> CellRunner | None:
         who = acting_user.get()
         if who and self.allows(who[1]) and self.sandbox.available():
-            return CellRunner(self, who[0])
+            return CellRunner(self, who[0], who[2])
         return None
 
     async def enter(self, owner: str, box: str) -> None:
@@ -312,7 +346,7 @@ class WorkspaceService:
             if not self.running[owner, box]:
                 del self.running[owner, box]
                 # after a restart there may be sessions we have not reattached to yet
-                if not await self._inside(owner, box, _LIST):
+                if not await self._inside(owner, box, _BUSY):
                     await self.sandbox.stop(owner, box)  # files and packages persist
 
     async def boxes(self, owner: str) -> list[str]:
@@ -535,19 +569,22 @@ class CellRunner:
 
     name = "workspace"
 
-    def __init__(self, service: WorkspaceService, owner: str) -> None:
+    def __init__(self, service: WorkspaceService, owner: str, notebook: str = "") -> None:
         self.service, self.owner = service, owner
+        self.state = hashlib.sha256(notebook.encode()).hexdigest()[:16]
 
     def available(self, kind: CellKind) -> bool:
         return True
 
     async def run(self, request: RunRequest, limits: Any) -> Execution:
         if request.kind is CellKind.BASH:
-            command = ["bash", "-lc", request.code]
+            command = ["bash", "-lc", _CELL, "bash", self.state, request.code]
+            label = "bash -lc"
         else:
             flags = ["--eval", "--strict"] if request.mode is EvalMode.EVAL else []
             flags += ["--json"] if request.json_output and flags else []
             command = ["nix-instantiate", *flags, "-E", request.code]
+            label = " ".join(command[:-1])
         if (self.owner, "main") in self.service.over:
             return Execution(self.name, "", "", _FULL, 1, 0.0, False, False)
         await self.service.enter(self.owner, "main")
@@ -568,7 +605,7 @@ class CellRunner:
             spent = time.monotonic() - started
             timed_out = code in (137, -9) and spent >= limits.timeout
             return Execution(
-                *(self.name, " ".join(command[:-1]), out[0], err[0], code),
+                *(self.name, label, out[0], err[0], code),
                 *(spent * 1000, timed_out, out[1] or err[1]),
             )
         finally:
