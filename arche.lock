@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "generation": "s70i3rjqwfp9gablkpni5hd681zzvdkj-arche",
+  "generation": "xqh9kqv44qpxxfb3h1j6832q4jazkjwd-arche",
   "extensions": {
     "arche.ext.database": {
       "module": "arche.ext.database",
@@ -52,7 +52,8 @@
         "nixstudio.nix.protocols:NixSettings",
         "nixstudio.notebooks.protocols:NotebooksSettings",
         "nixstudio.runner.protocols:RunnerSettings",
-        "nixstudio.terminal.protocols:TerminalSettings"
+        "nixstudio.terminal.protocols:TerminalSettings",
+        "nixstudio.workspace.protocols:WorkspaceSettings"
       ],
       "optional": ["arche.logging.protocols:LoggerProtocol"]
     },
@@ -67,7 +68,7 @@
     },
     "nixstudio.auth": {
       "module": "nixstudio.auth",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "provides": ["nixstudio.auth.protocols:AuthProtocol"],
       "requires": ["arche.ext.database.protocols:DatabaseProtocol"],
       "optional": [
@@ -75,11 +76,13 @@
         "arche.telemetry.protocols:TelemetryProtocol",
         "nixstudio.auth.protocols:AuthSettings",
         "nixstudio.notebooks.protocols:NotebooksProtocol",
-        "nixstudio.terminal.protocols:TerminalProtocol"
+        "nixstudio.terminal.protocols:TerminalProtocol",
+        "nixstudio.workspace.protocols:WorkspaceProtocol"
       ],
       "deferred": [
         "nixstudio.notebooks.protocols:NotebooksProtocol",
-        "nixstudio.terminal.protocols:TerminalProtocol"
+        "nixstudio.terminal.protocols:TerminalProtocol",
+        "nixstudio.workspace.protocols:WorkspaceProtocol"
       ]
     },
     "nixstudio.catalog": {
@@ -142,13 +145,14 @@
     },
     "nixstudio.runner": {
       "module": "nixstudio.runner",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "provides": ["nixstudio.runner.protocols:RunnerProtocol"],
       "optional": [
         "arche.logging.protocols:LoggerProtocol",
         "arche.pool.protocols:PoolProtocol",
         "arche.telemetry.protocols:TelemetryProtocol",
-        "nixstudio.runner.protocols:RunnerSettings"
+        "nixstudio.runner.protocols:RunnerSettings",
+        "nixstudio.workspace.protocols:WorkspaceProtocol"
       ],
       "deferred": ["arche.pool.protocols:PoolProtocol"]
     },
@@ -162,6 +166,12 @@
         "nixstudio.terminal.protocols:TerminalSettings"
       ],
       "deferred": ["nixstudio.runner.protocols:RunnerProtocol"]
+    },
+    "nixstudio.workspace": {
+      "module": "nixstudio.workspace",
+      "version": "0.1.0",
+      "provides": ["nixstudio.workspace.protocols:WorkspaceProtocol"],
+      "optional": ["nixstudio.workspace.protocols:WorkspaceSettings"]
     }
   },
   "contracts": {
@@ -1226,6 +1236,114 @@
       "terminal_max_sessions": {"kind": "property", "returns": "int"},
       "terminal_session_ttl": {"kind": "property", "returns": "float"},
       "terminal_user": {"kind": "property", "returns": "str"}
+    },
+    "nixstudio.workspace.protocols:WorkspaceProtocol": {
+      "allows": {
+        "kind": "method",
+        "parameters": [{"name": "kind", "kind": "either", "type": "str"}],
+        "returns": "bool"
+      },
+      "bind": {"kind": "method", "returns": "Any"},
+      "boxes": {
+        "kind": "async method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "list[str]"
+      },
+      "close": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "sid", "kind": "either", "type": "str"}
+        ],
+        "returns": "None"
+      },
+      "create": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "box", "kind": "either", "type": "str"},
+          {"name": "size", "kind": "either", "default": true, "type": "str"}
+        ],
+        "returns": "None"
+      },
+      "delete": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "box", "kind": "either", "type": "str"}
+        ],
+        "returns": "None"
+      },
+      "execute": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "box", "kind": "either", "type": "str"},
+          {"name": "command", "kind": "either", "type": "list[str]"},
+          {"name": "stdin", "kind": "either", "default": true, "type": "bytes"}
+        ],
+        "returns": "str"
+      },
+      "get": {
+        "kind": "method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "sid", "kind": "either", "type": "str"}
+        ],
+        "returns": "Any"
+      },
+      "open": {
+        "kind": "async method",
+        "parameters": [
+          {"name": "owner", "kind": "either", "type": "str"},
+          {"name": "box", "kind": "either", "type": "str"}
+        ],
+        "returns": "Any"
+      },
+      "purge": {
+        "kind": "async method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "int"
+      },
+      "recover": {
+        "kind": "async method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "None"
+      },
+      "redeem": {
+        "kind": "method",
+        "parameters": [{"name": "key", "kind": "either", "type": "str"}],
+        "returns": "str | None"
+      },
+      "sessions": {
+        "kind": "method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "list[Any]"
+      },
+      "stats": {
+        "kind": "async method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "list[dict[str, str]]"
+      },
+      "ticket": {
+        "kind": "method",
+        "parameters": [{"name": "owner", "kind": "either", "type": "str"}],
+        "returns": "str"
+      }
+    },
+    "nixstudio.workspace.protocols:WorkspaceSettings": {
+      "workspace_allow": {"kind": "property", "returns": "str"},
+      "workspace_cpus": {"kind": "property", "returns": "str"},
+      "workspace_disk_gb": {"kind": "property", "returns": "int"},
+      "workspace_dns": {"kind": "property", "returns": "str"},
+      "workspace_idle": {"kind": "property", "returns": "int"},
+      "workspace_image": {"kind": "property", "returns": "str"},
+      "workspace_max_active": {"kind": "property", "returns": "int"},
+      "workspace_max_sandboxes": {"kind": "property", "returns": "int"},
+      "workspace_max_sessions": {"kind": "property", "returns": "int"},
+      "workspace_memory": {"kind": "property", "returns": "str"},
+      "workspace_network": {"kind": "property", "returns": "str"},
+      "workspace_runtime": {"kind": "property", "returns": "str"}
     }
   },
   "connections": [
@@ -1325,6 +1443,12 @@
       "consumer": "nixstudio.auth",
       "protocol": "nixstudio.terminal.protocols:TerminalProtocol",
       "provider": "nixstudio.terminal",
+      "deferred": true
+    },
+    {
+      "consumer": "nixstudio.auth",
+      "protocol": "nixstudio.workspace.protocols:WorkspaceProtocol",
+      "provider": "nixstudio.workspace",
       "deferred": true
     },
     {
@@ -1447,6 +1571,11 @@
       "provider": "arche.settings"
     },
     {
+      "consumer": "nixstudio.runner",
+      "protocol": "nixstudio.workspace.protocols:WorkspaceProtocol",
+      "provider": "nixstudio.workspace"
+    },
+    {
       "consumer": "nixstudio.terminal",
       "protocol": "arche.logging.protocols:LoggerProtocol",
       "provider": "arche.logging"
@@ -1460,6 +1589,11 @@
     {
       "consumer": "nixstudio.terminal",
       "protocol": "nixstudio.terminal.protocols:TerminalSettings",
+      "provider": "arche.settings"
+    },
+    {
+      "consumer": "nixstudio.workspace",
+      "protocol": "nixstudio.workspace.protocols:WorkspaceSettings",
       "provider": "arche.settings"
     }
   ],
@@ -1612,6 +1746,18 @@
     "terminal_max_output_bytes": {"owner": "nixstudio.terminal", "default": 65536},
     "terminal_max_sessions": {"owner": "nixstudio.terminal", "default": 8},
     "terminal_session_ttl": {"owner": "nixstudio.terminal", "default": 1800.0},
-    "terminal_user": {"owner": "nixstudio.terminal", "default": "demo"}
+    "terminal_user": {"owner": "nixstudio.terminal", "default": "demo"},
+    "workspace_allow": {"owner": "nixstudio.workspace", "default": "member"},
+    "workspace_cpus": {"owner": "nixstudio.workspace", "default": "1"},
+    "workspace_disk_gb": {"owner": "nixstudio.workspace", "default": 10},
+    "workspace_dns": {"owner": "nixstudio.workspace", "default": "1.1.1.1"},
+    "workspace_idle": {"owner": "nixstudio.workspace", "default": 43200},
+    "workspace_image": {"owner": "nixstudio.workspace", "default": "nixos/nix:latest"},
+    "workspace_max_active": {"owner": "nixstudio.workspace", "default": 10},
+    "workspace_max_sandboxes": {"owner": "nixstudio.workspace", "default": 3},
+    "workspace_max_sessions": {"owner": "nixstudio.workspace", "default": 8},
+    "workspace_memory": {"owner": "nixstudio.workspace", "default": "2g"},
+    "workspace_network": {"owner": "nixstudio.workspace", "default": "nixws"},
+    "workspace_runtime": {"owner": "nixstudio.workspace", "default": "runsc"}
   }
 }
