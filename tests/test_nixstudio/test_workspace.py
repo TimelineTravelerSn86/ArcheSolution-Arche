@@ -61,7 +61,6 @@ class LocalShell:
 
 
 def client(monkeypatch, allow="builtin"):
-    monkeypatch.setenv("NIXWS_NO_INSTALL", "1")
     monkeypatch.setenv("ARCHE_AUTH_MODE", "open")
     monkeypatch.setenv("ARCHE_WORKSPACE_ALLOW", allow)
     app = create_app(build_engine(workspace=WorkspaceApi(sandbox=LocalShell())))
@@ -203,8 +202,8 @@ def test_a_started_sandbox_is_given_a_resolver_it_can_reach():
 
     sandbox._docker = docker
     asyncio.run(sandbox.start("u1", "main"))
-    assert calls[-1][0] == "exec" and calls[-1][-1] == "1.1.1.1"
-    assert "/etc/resolv.conf" in calls[-1][4]
+    resolver = next(c for c in calls if "/etc/resolv.conf" in str(c))
+    assert resolver[0] == "exec" and resolver[-1] == "1.1.1.1"
 
 
 @pytest.mark.skipif(not shutil.which("tmux"), reason="needs tmux")
@@ -245,3 +244,25 @@ def test_a_cell_does_not_stop_a_sandbox_that_still_has_sessions():
 
     asyncio.run(go())
     assert not stopped
+
+
+def test_bash_cells_remember_earlier_cells(monkeypatch, tmp_path):
+    with client(monkeypatch) as api:
+
+        def run(code):
+            return api.post("/api/run", json={"kind": "bash", "code": code}).json()["stdout"]
+
+        run(f"HELLO=HI; greet() {{ echo yo; }}; export E=1; cd {tmp_path}")
+        assert run("echo $HELLO $E; greet; pwd; echo $1") == f"HI 1\nyo\n{tmp_path}\n\n"
+
+
+def test_tmux_setup_is_detached_so_closing_a_tab_cannot_stop_it():
+    sandbox, calls = DockerSandbox(), []
+
+    async def docker(*args):
+        calls.append(args)
+        return 0, "true"
+
+    sandbox._docker = docker
+    asyncio.run(sandbox.start("u1", "main"))
+    assert calls[-1][:2] == ("exec", "-d") and "nixpkgs#tmux" in calls[-1][-1]
