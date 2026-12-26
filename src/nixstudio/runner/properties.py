@@ -86,6 +86,19 @@ class RunnerConfig(SettingsView):
         "Extra arguments for every nix-instantiate call (shell-style quoting). The default "
         "stops expressions from reading files outside the Nix search path.",
     )
+    fetch_timeout = SettingRef(
+        "runner_fetch_timeout",
+        300.0,
+        positive_float,
+        "Seconds allowed to fetch a locked nixpkgs before its cell is evaluated. Only the first "
+        "run on a machine downloads it; the cell's own time budget starts afterwards.",
+    )
+    nix_cache = SettingRef(
+        "runner_nix_cache",
+        "state/nix-cache",
+        str,
+        "Where Nix remembers what it fetched for locked cells, kept between runs.",
+    )
     bash_enabled = SettingRef(
         "runner_bash_enabled",
         False,

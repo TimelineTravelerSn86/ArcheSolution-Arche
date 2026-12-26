@@ -51,6 +51,7 @@ def test_health_reports_the_engine_and_every_extension():
             "arche.telemetry",
             "arche.limits",
             "nixstudio.runner",
+            "nixstudio.scope",
             "nixstudio.notebooks",
             "nixstudio.nix",
             "nixstudio.closure",

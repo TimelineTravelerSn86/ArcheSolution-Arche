@@ -378,6 +378,7 @@ async def test_the_app_registers_a_handler_for_every_family_and_every_router(api
     from nixstudio.nix import NixError
     from nixstudio.notebooks import NotebooksError
     from nixstudio.runner import RunnerError
+    from nixstudio.scope import ScopeError
     from nixstudio.terminal import TerminalError
 
     app = api.app.create_app(standard(settings=SettingsApi(sources=[EnvSource(environ={})])))
@@ -391,6 +392,7 @@ async def test_the_app_registers_a_handler_for_every_family_and_every_router(api
         CatalogError,
         TerminalError,
         AuthError,
+        ScopeError,
     }
     # sign-in, runner, notebooks, closures, diff, catalog and terminal all live under /api
     assert [prefix for _, prefix in app.routers][-7:] == ["/api"] * 7
@@ -406,6 +408,7 @@ async def test_the_default_engine_is_made_of_these_extensions(api, service, call
         "arche.ext.database",
         "arche.telemetry",
         "arche.limits",
+        "nixstudio.scope",
         "nixstudio.nix",
         "nixstudio.closure",
         "nixstudio.diff",

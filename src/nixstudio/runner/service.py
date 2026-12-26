@@ -13,6 +13,8 @@ import asyncio
 import math
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import nullcontext
+from dataclasses import replace
 from typing import Any
 
 from arche.core import DeferredLogger, LogTarget
@@ -29,7 +31,7 @@ from nixstudio.runner.errors import (
 from nixstudio.runner.events import Emit, RunEvent, RunFinished, RunOutput, RunStarted
 from nixstudio.runner.models import CellKind, Execution, Limits, RunnerStatus, RunRequest
 from nixstudio.runner.properties import RunnerConfig
-from nixstudio.runner.protocols import Runner, StreamingRunner
+from nixstudio.runner.protocols import HoldingRunner, Runner, StreamingRunner
 
 SIMULATED = "simulated"
 SUBPROCESS = "subprocess"
@@ -110,7 +112,7 @@ class RunnerService:
         limits = self._limits(request)
         await self._admit()
         try:
-            execution = await self._execute(adapter, request, limits)
+            execution = await self._fetched_then(adapter, request, limits)
         finally:
             self._release()
         self._record(request, execution)
@@ -134,7 +136,7 @@ class RunnerService:
                 # may be called from the pool's own loop thread: hand it to ours safely
                 loop.call_soon_threadsafe(queue.put_nowait, RunOutput(stream, text))
 
-            task = asyncio.ensure_future(self._execute(adapter, request, limits, emit))
+            task = asyncio.ensure_future(self._fetched_then(adapter, request, limits, emit))
             task.add_done_callback(lambda _done: queue.put_nowait(None))
             await asyncio.sleep(0)  # let a refusal at submission (busy, closing) surface first
             if task.done():
@@ -286,6 +288,30 @@ class RunnerService:
         assert self._semaphore is not None
         self._active -= 1
         self._semaphore.release()
+
+    async def _fetched_then(
+        self, adapter: Runner, request: RunRequest, limits: Limits, emit: Emit | None = None
+    ) -> Execution:
+        """Run the cell, first fetching the nixpkgs it locks under a budget of its own.
+
+        Evaluating ``<nixpkgs>`` alone downloads it, without any of the user's code running under
+        the longer limit. On a machine that already has it, this takes a moment."""
+        locked = request.nixpkgs and request.kind is CellKind.NIX and adapter.name != SIMULATED
+        if not locked:
+            return await self._execute(adapter, request, limits, emit)
+        async with adapter.held() if isinstance(adapter, HoldingRunner) else nullcontext():
+            fetch = RunRequest("<nixpkgs>", nixpkgs=request.nixpkgs)
+            # the caps are there for user code, and none runs here; what Nix keeps of a nixpkgs
+            # can be larger than any file a cell is allowed to write
+            budget = Limits(self._config.fetch_timeout, limits.max_output_bytes)
+            fetched = await self._execute_in(adapter, fetch, budget)
+            if fetched.ok:
+                return await self._execute(adapter, request, limits, emit)
+        note = "error: could not fetch the locked nixpkgs\n"
+        failed = replace(fetched, stdout="", stderr=note + fetched.stderr)
+        if emit is not None:
+            emit("stderr", failed.stderr)
+        return failed
 
     async def _execute(
         self, adapter: Runner, request: RunRequest, limits: Limits, emit: Emit | None = None

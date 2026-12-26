@@ -21,6 +21,7 @@ from nixstudio.notebooks.protocols import (
 from nixstudio.notebooks.service import NotebookService
 from nixstudio.notebooks.store import SqliteNotebookStore
 from nixstudio.runner import RunnerProtocol
+from nixstudio.scope.protocols import ScopeProtocol
 
 
 class NotebooksApi(Connector):
@@ -38,8 +39,8 @@ class NotebooksApi(Connector):
         version=VERSION,
         provides=(NotebooksProtocol,),
         requires=(DatabaseProtocol,),
-        optional=(NotebooksSettings, LoggerProtocol, RunnerProtocol),
-        deferred=(RunnerProtocol,),  # used when a cell runs
+        optional=(NotebooksSettings, LoggerProtocol, RunnerProtocol, ScopeProtocol),
+        deferred=(RunnerProtocol, ScopeProtocol),  # used when a cell runs
     )
     sections = ((NotebooksConfig, NotebooksSettings),)
 
@@ -57,6 +58,7 @@ class NotebooksApi(Connector):
         self._database: DatabaseProtocol | None = None
         self._logger: LoggerProtocol | None = None
         self._runner: RunnerProtocol | None = None
+        self._scope: ScopeProtocol | None = None
         self._service: NotebookService | None = None
 
     @property
@@ -67,6 +69,7 @@ class NotebooksApi(Connector):
             if self._database is not None:
                 service.use_storage(self._database, self._store_factory(self._database))
             service.use_runner(self._runner)
+            service.use_scope(self._scope)
             if self._logger is not None:
                 service.attach_logger(self._logger.child("notebooks"))
             self._service = service
@@ -93,6 +96,11 @@ class NotebooksApi(Connector):
             self._runner = cast(RunnerProtocol, runner)
             if self._service is not None:
                 self._service.use_runner(self._runner)
+        scope = dependencies.get(ScopeProtocol)
+        if scope is not None:
+            self._scope = cast(ScopeProtocol, scope)
+            if self._service is not None:
+                self._service.use_scope(self._scope)
 
     def provided(self) -> Mapping[type, object]:
         return {NotebooksProtocol: self.service}

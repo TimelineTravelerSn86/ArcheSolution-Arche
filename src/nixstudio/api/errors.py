@@ -72,6 +72,7 @@ from nixstudio.runner import (
     RunnerUnavailableError,
     RunRejectedError,
 )
+from nixstudio.scope import ScopeError
 from nixstudio.terminal import (
     InvalidCommandLineError,
     InvalidSessionRequestError,
@@ -92,11 +93,13 @@ HANDLED: tuple[type[Exception], ...] = (
     CatalogError,
     TerminalError,
     AuthError,
+    ScopeError,
 )
 
 # Most specific first: the first match wins.
 _STATUS: tuple[tuple[type[Exception], int], ...] = (
     (RunRejectedError, 422),  # the request itself is unacceptable
+    (ScopeError, 422),  # a nixpkgs lock line that does not lock
     (RunnerDisabledError, 403),  # switched off by configuration
     (RunnerBusyError, 429),  # too many cells in flight: retry shortly
     (RateLimitedError, 429),  # this person used up their allowance (see arche.limits)

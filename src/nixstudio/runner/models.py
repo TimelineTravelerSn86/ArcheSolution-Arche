@@ -26,6 +26,7 @@ class RunRequest:
     mode: EvalMode = EvalMode.EVAL
     json_output: bool = False
     timeout: float | None = None
+    nixpkgs: str = ""  # where <nixpkgs> resolves to; empty leaves the machine's NIX_PATH
 
 
 @dataclass(frozen=True, slots=True)

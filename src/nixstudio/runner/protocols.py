@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from typing import Protocol, runtime_checkable
 
 from nixstudio.runner.events import Emit, RunEvent
@@ -59,6 +60,12 @@ class RunnerSettings(Protocol):
     def runner_nix_args(self) -> str: ...
 
     @property
+    def runner_fetch_timeout(self) -> float: ...
+
+    @property
+    def runner_nix_cache(self) -> str: ...
+
+    @property
     def runner_bash_enabled(self) -> bool: ...
 
     @property
@@ -89,6 +96,15 @@ class StreamingRunner(Runner, Protocol):
     async def run_live(self, request: RunRequest, limits: Limits, emit: Emit) -> Execution:
         """Like ``run``, calling ``emit(stream, text)`` as output arrives. Same duty: kill
         anything started if cancelled."""
+        ...
+
+
+@runtime_checkable
+class HoldingRunner(Runner, Protocol):
+    """An adapter whose environment is costly to start (optional: ``Runner`` is enough)."""
+
+    def held(self) -> AbstractAsyncContextManager[None]:
+        """Keep the environment up while several runs follow one another."""
         ...
 
 
