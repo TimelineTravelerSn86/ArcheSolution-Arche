@@ -80,6 +80,9 @@ _KILL = (
     + """"$T" -L nixws kill-session -t "$1" 2>/dev/null
 kill -HUP "$(cat "/tmp/$1")" 2>/dev/null; rm -f "/tmp/$1" """
 )
+# a line "# nixpkgs: <commit or branch>" locks the cell to that revision
+_PIN = re.compile(r"^#\s*nixpkgs:\s*(\S+)[ \t]*$", re.M)
+_REF = re.compile(r"[0-9a-f]{40}|nix(os|pkgs)-[\w.-]+")
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 
 
@@ -577,13 +580,22 @@ class CellRunner:
         return True
 
     async def run(self, request: RunRequest, limits: Any) -> Execution:
+        found = _PIN.search(request.code)
+        ref = found[1] if found else self.service.config.nixpkgs
+        if ref and not _REF.fullmatch(ref):
+            wrong = "nixpkgs: use a 40-character commit or a branch such as nixos-26.05"
+            return Execution(self.name, "", "", wrong, 1, 0.0, False, False)
+        url = f"https://github.com/NixOS/nixpkgs/archive/{ref}.tar.gz" if ref else ""
         if request.kind is CellKind.BASH:
             command = ["bash", "-lc", _CELL, "bash", self.state, request.code]
             label = "bash -lc"
+            if url:
+                command = ["env", f"NIX_PATH=nixpkgs={url}", *command]
         else:
             flags = ["--eval", "--strict"] if request.mode is EvalMode.EVAL else []
             flags += ["--json"] if request.json_output and flags else []
-            command = ["nix-instantiate", *flags, "-E", request.code]
+            pinned = ["-I", f"nixpkgs={url}"] if url else []
+            command = ["nix-instantiate", *pinned, *flags, "-E", request.code]
             label = " ".join(command[:-1])
         if (self.owner, "main") in self.service.over:
             return Execution(self.name, "", "", _FULL, 1, 0.0, False, False)

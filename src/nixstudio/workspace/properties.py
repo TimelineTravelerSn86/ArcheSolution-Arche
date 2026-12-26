@@ -21,3 +21,4 @@ class WorkspaceConfig(SettingsView):
     max_sessions = SettingRef("workspace_max_sessions", 8, positive_int, "Open shells per user.")
     dns = SettingRef("workspace_dns", "1.1.1.1", str, "Public DNS server of a sandbox.")
     disk_gb = SettingRef("workspace_disk_gb", 10, positive_int, "Disk per sandbox, GiB.")
+    nixpkgs = SettingRef("workspace_nixpkgs", "", str, "Default nixpkgs commit for cells.")

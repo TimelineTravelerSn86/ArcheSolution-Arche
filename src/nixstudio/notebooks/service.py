@@ -62,6 +62,7 @@ from nixstudio.notebooks.models import (
     SearchHit,
     TagCount,
 )
+from nixstudio.notebooks.nix import compose, defines
 from nixstudio.notebooks.properties import NotebooksConfig
 from nixstudio.notebooks.protocols import NotebookFormat, NotebookStore
 from nixstudio.notebooks.validation import Rules
@@ -448,7 +449,8 @@ class NotebookService:
     ) -> CellRun:
         runner = self._need_runner()
         cell = await self._runnable_cell(owner, notebook_id, cell_id, bash=bash)
-        execution = await runner.run(self._request(cell, timeout))  # a RunnerError saves nothing
+        request = await self._composed(notebook_id, cell, timeout)
+        execution = await runner.run(request)  # a RunnerError saves nothing
         return await self._save_run(notebook_id, cell, execution)
 
     async def stream_cell(
@@ -462,7 +464,8 @@ class NotebookService:
     ) -> AsyncGenerator[NotebookEvent]:
         runner = self._need_runner()
         cell = await self._runnable_cell(owner, notebook_id, cell_id, bash=bash)
-        async with aclosing(self._events_of(runner, self._request(cell, timeout))) as events:
+        request = await self._composed(notebook_id, cell, timeout)
+        async with aclosing(self._events_of(runner, request)) as events:
             async for event in events:
                 if isinstance(event, RunStarted):
                     yield CellStarted(cell.id, event.runner)
@@ -514,6 +517,21 @@ class NotebookService:
         if self._runner is None:
             raise NotebooksUnavailableError("cells cannot be run: no runner is connected")
         return self._runner
+
+    async def _composed(self, notebook_id: str, cell: Cell, timeout: float | None) -> RunRequest:
+        """The request for a cell, with the notebook's shared Nix definitions."""
+        request = self._request(cell, timeout)
+        if cell.kind is not CellType.NIX:
+            return request
+        _, store = self._storage()
+
+        def load() -> list[str]:
+            cells = (store.get_cell(notebook_id, i) for i in store.cell_ids(notebook_id))
+            return [c.source for c in cells if c is not None and c.kind is CellType.NIX]
+
+        sources = await self._io(load)
+        mode = EvalMode.EVAL if defines(cell.source) else request.mode
+        return replace(request, code=compose(cell.source, sources), mode=mode)
 
     async def _runnable_cell(
         self, owner: str, notebook_id: str, cell_id: str, *, bash: bool = True
